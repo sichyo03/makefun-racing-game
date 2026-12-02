@@ -1,0 +1,289 @@
+// Race state and rules, with no drawing and no browser in it: the grid, the
+// countdown, laps, positions, the finish, and the particle field (tyre smoke,
+// grass dust, barrier sparks, skid marks). step() advances one fixed step
+// and returns what happened as bit flags so the caller can react with sound
+// and announcements without the world knowing about either.
+import { BOOST, CARS, COUNTDOWN_SECONDS, PARTICLE_POOL, RACE_LAPS, ROAD_HALF_WIDTH, SKID_POOL, SLIPSTREAM } from './config.js';
+import { createCar, placeOnGrid, stepCar, triggerBoost } from './car.js';
+import { createDriver, driveInput } from './ai.js';
+
+export const PHASE_COUNTDOWN = 'countdown';
+export const PHASE_RACE = 'race';
+export const PHASE_FINISHED = 'finished';
+
+export const EVENT_COUNT_TICK = 1;
+export const EVENT_GO = 2;
+export const EVENT_LAP = 4;
+export const EVENT_FINISH = 8;
+export const EVENT_SCRAPE = 16;
+
+export const PARTICLE_SMOKE = 0;
+export const PARTICLE_DUST = 1;
+export const PARTICLE_SPARK = 2;
+
+const GRID_ROW_GAP = 42;
+const GRID_LATERAL = 20;
+
+export function createWorld(random, track) {
+  const cars = CARS.map((spec, i) => createCar(spec, i === 0));
+  const drivers = cars.map((car, i) => (i === 0 ? null : createDriver(random)));
+  const particles = [];
+  for (let i = 0; i < PARTICLE_POOL; i += 1) {
+    particles.push({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 4 });
+  }
+  const skids = [];
+  for (let i = 0; i < SKID_POOL; i += 1) {
+    skids.push({ active: false, x1: 0, y1: 0, x2: 0, y2: 0, alpha: 0 });
+  }
+  let skidCursor = 0;
+
+  const state = {
+    phase: PHASE_COUNTDOWN,
+    countdown: COUNTDOWN_SECONDS,
+    countdownShown: COUNTDOWN_SECONDS,
+    time: 0,
+    cars,
+    player: cars[0],
+    particles,
+    skids,
+    results: [],
+    message: '',
+    messageTime: 0,
+  };
+
+  function reset() {
+    // Re-roll rival personalities from the same generator stream so a seed
+    // fixes the whole race, grid included.
+    for (let i = 1; i < cars.length; i += 1) drivers[i] = createDriver(random);
+    cars.forEach((car, i) => {
+      const row = Math.floor(i / 2);
+      const side = i % 2 === 0 ? -GRID_LATERAL : GRID_LATERAL;
+      placeOnGrid(car, track, 46 + row * GRID_ROW_GAP, side);
+      car.place = i + 1;
+    });
+    for (const p of particles) p.active = false;
+    for (const s of skids) s.active = false;
+    state.phase = PHASE_COUNTDOWN;
+    state.countdown = COUNTDOWN_SECONDS;
+    state.countdownShown = COUNTDOWN_SECONDS;
+    state.time = 0;
+    state.results = [];
+    state.message = '';
+    state.messageTime = 0;
+  }
+
+  function spawnParticle(kind, x, y, vx, vy, life, size) {
+    for (const p of particles) {
+      if (p.active) continue;
+      p.active = true;
+      p.kind = kind;
+      p.x = x; p.y = y; p.vx = vx; p.vy = vy;
+      p.life = life; p.maxLife = life; p.size = size;
+      return;
+    }
+  }
+
+  function emitEffects(car, dt) {
+    const backX = car.x - Math.cos(car.heading) * 14;
+    const backY = car.y - Math.sin(car.heading) * 14;
+    if (car.drifting) {
+      spawnParticle(PARTICLE_SMOKE, backX, backY, -car.vx * 0.12 + (random() - 0.5) * 22, -car.vy * 0.12 + (random() - 0.5) * 22, 0.7 + random() * 0.5, 9 + random() * 8);
+      spawnParticle(PARTICLE_SMOKE, backX + (random() - 0.5) * 10, backY + (random() - 0.5) * 10, -car.vx * 0.1 + (random() - 0.5) * 18, -car.vy * 0.1 + (random() - 0.5) * 18, 0.6 + random() * 0.45, 8 + random() * 7);
+      const s = skids[skidCursor];
+      skidCursor = (skidCursor + 1) % SKID_POOL;
+      s.active = true;
+      s.x1 = backX - car.vx * dt;
+      s.y1 = backY - car.vy * dt;
+      s.x2 = backX;
+      s.y2 = backY;
+      s.alpha = 0.55;
+    }
+    if (car.offRoad && Math.abs(car.speed) > 60) {
+      spawnParticle(PARTICLE_DUST, backX, backY, -car.vx * 0.08 + (random() - 0.5) * 30, -car.vy * 0.08 + (random() - 0.5) * 30, 0.5 + random() * 0.35, 6 + random() * 6);
+    }
+    if (car.scraping) {
+      for (let i = 0; i < 3; i += 1) {
+        spawnParticle(PARTICLE_SPARK, car.x, car.y, (random() - 0.5) * 260, (random() - 0.5) * 260, 0.22 + random() * 0.2, 2.5);
+      }
+    }
+    if (car.boosting) {
+      // Exhaust sparks streaming backward: the burst reads at a glance.
+      spawnParticle(PARTICLE_SPARK, backX, backY, -car.vx * 0.35 + (random() - 0.5) * 60, -car.vy * 0.35 + (random() - 0.5) * 60, 0.25 + random() * 0.2, 3);
+      spawnParticle(PARTICLE_SPARK, backX, backY, -car.vx * 0.3 + (random() - 0.5) * 80, -car.vy * 0.3 + (random() - 0.5) * 80, 0.2 + random() * 0.18, 2.5);
+    }
+  }
+
+  /**
+   * Slipstream: a car tucked close behind a rival (progress gap inside
+   * the window, near the same line, both on the road and moving) rides
+   * the wake — car.js turns `slipping` into pull. Runs before the car's
+   * step, on last step's positions, which is close enough at 60 Hz.
+   */
+  function checkSlipstream(car) {
+    car.slipping = false;
+    car.draftLead = null;
+    if (Math.abs(car.speed) < SLIPSTREAM.minSpeed) return;
+    if (Math.abs(car.lateral) > ROAD_HALF_WIDTH) return;
+    for (const other of cars) {
+      if (other === car) continue;
+      const gap = other.progress - car.progress;
+      if (gap < SLIPSTREAM.minGap || gap > SLIPSTREAM.maxGap) continue;
+      if (Math.abs(other.lateral - car.lateral) > SLIPSTREAM.latWindow) continue;
+      if (Math.abs(other.lateral) > ROAD_HALF_WIDTH) continue;
+      if (Math.abs(other.speed) < SLIPSTREAM.minSpeed * 0.6) continue;
+      car.slipping = true;
+      car.draftLead = other;
+      return;
+    }
+  }
+
+  /** Driving over a boost pad (arc + lateral window) starts the burst. */
+  function checkBoostPads(car) {
+    if (car.boostTimer > 0.25) return;
+    for (const pad of track.boostPads) {
+      let dArc = car.arc - pad.arc;
+      if (dArc > track.length / 2) dArc -= track.length;
+      if (dArc < -track.length / 2) dArc += track.length;
+      if (Math.abs(dArc) < BOOST.padArcHalf && Math.abs(car.lateral - pad.lateral) < BOOST.padLatHalf) {
+        triggerBoost(car);
+        return;
+      }
+    }
+  }
+
+  function stepParticles(dt) {
+    for (const p of particles) {
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) { p.active = false; continue; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 1 - 1.6 * dt;
+      p.vy *= 1 - 1.6 * dt;
+      if (p.kind !== PARTICLE_SPARK) p.size += 14 * dt;
+    }
+    for (const s of skids) {
+      if (!s.active) continue;
+      s.alpha -= dt * 0.045;
+      if (s.alpha <= 0) s.active = false;
+    }
+  }
+
+  function updateProgress(car) {
+    const len = track.length;
+    let delta = car.arc - (car.progress % len);
+    // car.progress is continuous; compare against its wrapped position.
+    const wrapped = ((car.progress % len) + len) % len;
+    delta = car.arc - wrapped;
+    if (delta > len / 2) delta -= len;
+    if (delta < -len / 2) delta += len;
+    const before = car.progress;
+    car.progress += delta;
+    // Crossing the start line forward (progress passes a whole lap) counts a lap.
+    const lapBefore = Math.floor(before / len);
+    const lapAfter = Math.floor(car.progress / len);
+    // The grid sits behind the line (negative progress): crossing into
+    // lap 0's territory starts lap 1, it does not complete one.
+    if (lapAfter > lapBefore && lapAfter >= 1 && state.phase === PHASE_RACE) {
+      const lapTime = state.time - car.lapStart;
+      car.lapStart = state.time;
+      if (car.lap >= 1 && lapTime > 5) {
+        car.lastLap = lapTime;
+        if (car.bestLap === 0 || lapTime < car.bestLap) car.bestLap = lapTime;
+      }
+      car.lap += 1;
+      if (car.lap > RACE_LAPS && !car.finished) {
+        car.finished = true;
+        car.finishTime = state.time;
+        state.results.push(car);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function updatePlaces() {
+    const order = [...cars].sort((a, b) => {
+      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.progress - a.progress;
+    });
+    order.forEach((car, i) => { car.place = i + 1; });
+    return order;
+  }
+
+  /**
+   * One fixed step. `playerInput` drives car 0; rivals drive themselves.
+   * During the countdown every car is held on the grid.
+   */
+  function step(dt, playerInput) {
+    let events = 0;
+    if (state.messageTime > 0) state.messageTime -= dt;
+
+    if (state.phase === PHASE_COUNTDOWN) {
+      state.countdown -= dt;
+      const shown = Math.max(0, Math.ceil(state.countdown));
+      if (shown !== state.countdownShown) {
+        state.countdownShown = shown;
+        events |= EVENT_COUNT_TICK;
+      }
+      for (const car of cars) stepCar(car, track, { steer: 0, throttle: 0, brake: 0, handbrake: false }, dt, true);
+      if (state.countdown <= 0) {
+        state.phase = PHASE_RACE;
+        state.time = 0;
+        for (const car of cars) car.lapStart = 0;
+        events |= EVENT_GO;
+      }
+      stepParticles(dt);
+      return events;
+    }
+
+    state.time += dt;
+    const playerProgress = state.player.progress;
+    let playerFinishedNow = false;
+
+    for (let i = 0; i < cars.length; i += 1) {
+      const car = cars[i];
+      const input = i === 0 ? playerInput : driveInput(car, drivers[i], track, playerProgress, state.time);
+      const wasScraping = car.scraping;
+      checkSlipstream(car);
+      stepCar(car, track, input, dt, false);
+      checkBoostPads(car);
+      if (car.scraping && !wasScraping && i === 0) events |= EVENT_SCRAPE;
+      emitEffects(car, dt);
+      const justFinished = updateProgress(car);
+      if (justFinished && i === 0) playerFinishedNow = true;
+      else if (justFinished) events |= EVENT_LAP;
+    }
+
+    const order = updatePlaces();
+    state.order = order;
+
+    if (state.player.lap > 1 && state.phase === PHASE_RACE && !state.player.finished) {
+      // Lap banner handled by the caller via EVENT_LAP on the crossing step.
+    }
+    if (playerFinishedNow) {
+      events |= EVENT_FINISH;
+      state.phase = PHASE_FINISHED;
+      // Remaining cars are classified by progress for the results table.
+      for (const car of order) {
+        if (!state.results.includes(car)) state.results.push(car);
+      }
+    }
+    stepParticles(dt);
+    return events;
+  }
+
+  reset();
+  state.order = updatePlaces();
+  return { state, reset, step, drivers };
+}
+
+/** Seconds to m:ss.t for lap and race clocks. */
+export function formatTime(seconds) {
+  if (!seconds || seconds <= 0) return '--:--.-';
+  const m = Math.floor(seconds / 60);
+  const s = seconds - m * 60;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+}
