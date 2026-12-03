@@ -1,10 +1,7 @@
-// Sector timing: each lap is split into three equal parts by arc
-// length, timed as the player's car crosses each gate, and compared
-// sector by sector against the best lap the ghost recorded — so a
-// lap is three races to win, not one, and the HUD can say where the
-// time went. Pure bookkeeping on recorded progress and times: no
-// physics, no randomness, and the gates never slow, block or draft,
-// so a seed still fixes the race exactly as before.
+// Sector timing: each lap is split into three equal parts by arc length,
+// timed as the player's car crosses each gate, and compared sector by
+// sector against the best lap the ghost recorded — so a lap is three
+// races to win, not one, and the HUD can say where the time went.
 import { SECTORS } from './config.js';
 
 /** A fresh tracker: no lap started, no sector timed yet. */

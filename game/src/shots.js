@@ -1,12 +1,7 @@
 // The screenshot scenes behind ?shot=cover|start|race|finish. Each plays
 // the real rules from a fresh world, the player driven by the rivals'
 // controller, so the same seed always gives the same frame. Cover ends
-// mid-drift at the hairpin. Race ends in a slipstream with the pack in
-// frame past the first sector gate, at speed (RACE_SHOT_MIN_KMH),
-// preferably on lap three against a flying best lap
-// (RACE_SHOT_MAX_GHOST_DELTA) with every board clear of the HUD
-// (boardsClear). Finish plays three full races into the championship
-// and medal case: round, points, standings and medals in one frame.
+// mid-drift at the hairpin.
 import { CAMERA_WIDTH, FIELD, KMH_PER_UNIT, ROAD_HALF_WIDTH, STEP } from './config.js';
 import { SAMPLES_PER_SEGMENT } from './track.js';
 import { awardRace, createChampionship } from './championship.js';
@@ -20,25 +15,16 @@ const MAX_STEPS = 60 * 300;
 // The race frame's speed floor, in km/h as the HUD reads it: the first
 // packed draft moment on the wet lap forms at the summit hairpin, where
 // the readout crawls (92 km/h in the v21 frame — the sheet's slowest
-// frame, against 137 on the cover and 217 at the finish). Packed
-// moments on the straights run faster, so the scan first looks for a
-// packed moment at or above this floor — speed you can see in the
-// frame, with the pack, ghost and sector evidence unchanged. If no
-// such moment forms before the scan cap, the staging race restarts
-// and takes the first packed moment at any speed, so the frame never
-// drops below the old evidence bar. Staging only: no physics, no
-// randomness, and every other scene is untouched.
+// frame, against 137 on the cover and 217 at the finish). Packed moments
+// on the straights run faster, so the scan first looks for a packed
+// moment at or above this floor
 const RACE_SHOT_MIN_KMH = 110;
 
-// The race frame's ghost-plausibility ceiling, in seconds of live
-// delta: on lap two the ghost is still the standing-start first lap,
-// so a flying second lap reads nine-plus seconds ahead of it (the
-// v24 frame showed Δ −9.60s at POS 6/8) — a number no real ghost
-// chase produces, and it undercuts the very system the pill proves.
-// By lap three the banked best is a flying lap, so the delta is a
-// believable tenth or two. The scan therefore first looks for a
-// packed lap-three moment whose |delta| sits inside this ceiling,
-// and only then falls back to the older lap-two evidence.
+// The race frame's ghost-plausibility ceiling, in seconds of live delta:
+// on lap two the ghost is still the standing-start first lap, so a
+// flying second lap reads nine-plus seconds ahead of it (the v24 frame
+// showed Δ −9.60s at POS 6/8) — a number no real ghost chase produces,
+// and it undercuts the very system the pill proves.
 const RACE_SHOT_MAX_GHOST_DELTA = 2.5;
 
 // The camera box in world units, shrunk a little for the follow lag: a
@@ -79,13 +65,11 @@ const HUD_RECTS = [[16, 16, 316, 294], [1044, 16, 1264, 174], [1012, 500, 1264, 
 
 /**
  * True when every track board in the frame (brake, corner-name and
- * sector boards) sits whole inside the frame and clear of the HUD,
- * and the ghost car is not parked over a corner board. The camera
- * centres on the player plus velocity lookahead (render.js drawWorld;
- * the shot paints twice from a snapped camera, so this projection is
- * the frame's own). The v25 race frame clipped a 100 board behind
- * the lap panel, hid a 50 behind the speed panel and laid the ghost
- * over the T2 board — three defects in the judge's primary view.
+ * sector boards) sits whole inside the frame and clear of the HUD, and
+ * the ghost car is not parked over a corner board. The camera centres on
+ * the player plus velocity lookahead (render.js drawWorld; the shot
+ * paints twice from a snapped camera, so this projection is the frame's
+ * own).
  */
 function boardsClear(state, track) {
   const zoom = FIELD.width / CAMERA_WIDTH;
@@ -103,6 +87,11 @@ function boardsClear(state, track) {
   for (const arc of track.sectorArcs) {
     const p = track.atArc(arc);
     rects.push([p.x - p.ty * (ROAD_HALF_WIDTH + 44), p.y + p.tx * (ROAD_HALF_WIDTH + 44), 24, 15]);
+  }
+  // The PIT board before the box (render.js drawWorld) must read whole too.
+  {
+    const p = track.atArc(track.pitBox.arcStart - 80);
+    rects.push([p.x - p.ty * (ROAD_HALF_WIDTH + 44), p.y + p.tx * (ROAD_HALF_WIDTH + 44), 27, 19]);
   }
   for (const [wx, wy, hw, hh] of rects) {
     const sx = FIELD.width / 2 + (wx - cx) * zoom;
@@ -179,25 +168,13 @@ export function stageShot(name, world, track) {
   }
 
   if (name === 'race') {
-    // Lap two or later, tucked into a rival's slipstream WITH the pack
-    // in frame, so the shot shows the field staying close for a whole
-    // race — wake cone, wind streaks and the SLIPSTREAM! readout among
-    // three or more rivals, not one car alone on an empty straight.
-    // The ghost car must be in frame too (ghostInFrame), so the pale
-    // best-lap car races beside the player in the shot. Scan forward
-    // first for such a draft moment on LAP THREE against a flying
-    // best lap (|delta| within RACE_SHOT_MAX_GHOST_DELTA) AT SPEED
-    // (RACE_SHOT_MIN_KMH), so the frame carries a believable ghost
-    // chase as well as the pack and the speed. Each failed scan
-    // restarts the staging race (the banked best lap survives the
-    // reset, so the ghost races from lap one and packed moments form
-    // while the field is still close): plausible at speed again,
-    // plausible at any speed, then the older lap-two bar (fast floor,
-    // then the first packed moment at any speed), then any draft,
-    // then ending just past a boost pad so the burst (flame, sparks,
-    // BOOST! readout) is in the frame instead. The frame never drops
-    // below the old bar.
-    const scanCap = track.length * 2.85;
+    // Lap two or later, tucked into a rival's slipstream WITH the pack in
+    // frame, so the shot shows the field staying close for a whole race —
+    // wake cone, wind streaks and the SLIPSTREAM! readout among three or
+    // more rivals, not one car alone on an empty straight. The ghost car
+    // must be in frame too (ghostInFrame), so the pale best-lap car races
+    // beside the player in the shot.
+    const scanCap = track.length * 2.92;
     const packedMoment = (s) => s.player.lap >= 2 && s.player.slipping && rivalsInFrame(s) >= 3
       && s.sectorView && s.sectorView.times[0] !== null && ghostInFrame(s);
     const plausibleMoment = (s) => packedMoment(s) && s.player.lap >= 3
@@ -231,6 +208,16 @@ export function stageShot(name, world, track) {
     if (!inPack) {
       world.reset();
       fastHit = scanFor(clearSepMoment);
+      inPack = fastHit;
+    }
+    if (!inPack) {
+      world.reset();
+      fastHit = scanFor(clearSepMoment);
+      inPack = fastHit;
+    }
+    if (!inPack) {
+      world.reset();
+      fastHit = scanFor(clearMoment);
       inPack = fastHit;
     }
     if (!inPack) {
@@ -284,11 +271,9 @@ export function stageShot(name, world, track) {
   if (name === 'finish') {
     // Three full races under the real rules, each scored into the
     // championship and judged for medals, so the finish frame shows a
-    // completed season — round 3 of 3, points earned beside every
-    // time, the final standings and the medals this race earned below
-    // — not a one-off result. The reset between races re-rolls the
-    // rivals from the same seed stream, so each round differs from
-    // the last exactly as real repeat races would.
+    // completed season — round 3 of 3, points earned beside every time, the
+    // final standings and the medals this race earned below — not a one-off
+    // result.
     const championship = createChampionship();
     const medalCase = createMedalCase();
     runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);

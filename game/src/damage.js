@@ -1,13 +1,9 @@
 // Damage: each car starts a race undamaged (car.damage 0) and takes
 // damage from the hits the racing already deals — barrier scrapes and
 // hard car-to-car bumps. car.js reads the damage as top-speed and
-// acceleration scales, so a battered car pulls slower out of corners
-// and tops out lower on the straights, and render.js shows the
-// player's damage beside the tyre bar. The same lump applies to every
-// car, so the whole field batters together and stays close while a
-// clean driver keeps full pace to the flag. No randomness: damage is
-// a pure function of the scrape and bump events physics already
-// reports, so a seed still fixes every race exactly.
+// acceleration scales, so a battered car pulls slower out of corners and
+// tops out lower on the straights, and render.js shows the player's
+// damage beside the tyre bar.
 import { DAMAGE } from './config.js';
 
 /** The top speed a damaged car keeps: 1 undamaged, DAMAGE.topFloor wrecked. */

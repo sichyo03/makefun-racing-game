@@ -2,9 +2,7 @@
 // finished race awards points by finishing position (CHAMPIONSHIP.points
 // in config.js) and the season table carries across races and track
 // switches, so a single race is never the whole story — finishing fourth
-// twice can beat winning once and crashing out. Pure bookkeeping: no
-// drawing, no physics, no randomness, so a seed still fixes every race
-// and the table is a plain function of the results fed to it.
+// twice can beat winning once and crashing out.
 import { CHAMPIONSHIP } from './config.js';
 
 /**

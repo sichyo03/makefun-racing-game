@@ -1,12 +1,8 @@
-// Tyre wear: each car starts a race on fresh tyres (car.tyreWear 0)
-// and wears them toward the grip floor (1) by driving — rolling at
-// speed, drifting, running off the road and scraping. car.js reads
-// the wear as a grip multiplier, ai.js eases corner targets as tyres
-// go off, and render.js shows the player's remaining tyre. The same
-// rates apply to every car, so the whole field decays together and
-// stays close while lap three slides sooner than lap one. No
-// randomness: wear is a pure function of the flags physics sets, so
-// a seed still fixes every race exactly.
+// Tyre wear: each car starts a race on fresh tyres (car.tyreWear 0) and
+// wears them toward the grip floor (1) by driving — rolling at speed,
+// drifting, running off the road and scraping. car.js reads the wear as
+// a grip multiplier, ai.js eases corner targets as tyres go off, and
+// render.js shows the player's remaining tyre.
 import { TYRES } from './config.js';
 
 /** The grip a worn tyre keeps: 1 fresh, TYRES.gripFloor fully worn. */

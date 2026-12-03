@@ -43,12 +43,9 @@ export const GRID_CAMERA = {
 };
 
 /**
- * The eight cars on the grid. Each has its own silhouette (shape), colour and
- * handling trade-off: top speed against grip and acceleration, so the field
- * plays differently car to car. The player drives one of the GARAGE cars
- * below (index 0 by default); world.js swaps the chosen spec into the
- * player's slot and hands the Kestrel to the rival who had it, so the grid
- * always fields all eight distinct cars.
+ * The eight cars on the grid. Each has its own silhouette (shape),
+ * colour and handling trade-off: top speed against grip and
+ * acceleration, so the field plays differently car to car.
  */
 export const CARS = [
   { name: 'YOU · Kestrel GT', short: 'Kestrel', shape: 'wedge', color: '#ffd23f', trim: '#7a4d00', topSpeed: 425, accel: 210, grip: 7.5, turn: 2.35 },
@@ -68,10 +65,7 @@ export const CAR_SIZE = { length: 36, width: 19 };
  * The garage: the three cars the player can choose from on the title
  * screen (press C), as indices into CARS — the balanced Kestrel GT, the
  * grippy Dune Bug that launches hardest, and the Longtail that is
- * fastest in a straight line and loosest in the corners. Choosing one
- * changes only which spec the player drives; the rival who had it takes
- * the Kestrel instead, so the field, the physics and every seeded race
- * stay exactly as they were for the default car.
+ * fastest in a straight line and loosest in the corners.
  */
 export const GARAGE = [0, 2, 3];
 
@@ -79,11 +73,8 @@ export const GARAGE = [0, 2, 3];
  * Tunes (tunes.js applies them): four refits for the player's car,
  * chosen on the title screen (press V), each trading top speed,
  * acceleration and grip against the others — Top-End gears for the
- * straights, Launch gears for the start, Grip gears for the corners
- * and the wet lap. Balanced is the stock setup (every scale 1), so
- * the default car with the default tune is byte-for-byte the race
- * it always was; rivals keep their own specs, so the field stays
- * close while the player's car plays differently tune to tune.
+ * straights, Launch gears for the start, Grip gears for the corners and
+ * the wet lap.
  */
 export const TUNES = [
   { name: 'Balanced', topScale: 1, accelScale: 1, gripScale: 1 },
@@ -142,8 +133,7 @@ export const SLIPSTREAM = {
  * the drawn body so bumpers meet before paint does). world.js pushes
  * overlapping pairs apart and trades their closing speed with a soft
  * bounce (`restitution`), so a nudge costs the follower its run instead
- * of passing through the car ahead. A hard hit (closing speed over
- * `sparkSpeed`) throws sparks and thuds, like a barrier scrape.
+ * of passing through the car ahead.
  */
 export const COLLISION = {
   radius: 10.5,
@@ -154,11 +144,11 @@ export const COLLISION = {
 
 /**
  * Brake boards: trackside distance boards before corners that truly need
- * braking. track.js finds each named corner's tightest point and boards it
- * only when that corner's allowed speed (the same curvature rule the rival
- * drivers brake by) is well under top speed, so fast sweepers stay bare.
- * World units are roughly a third of a metre, so the boards stand 300 and
- * 150 units out — labelled 100 and 50, metres to the apex.
+ * braking. track.js finds each named corner's tightest point and boards
+ * it only when that corner's allowed speed (the same curvature rule the
+ * rival drivers brake by) is well under top speed, so fast sweepers stay
+ * bare. World units are roughly a third of a metre, so the boards stand
+ * 300 and 150 units out
  */
 export const BRAKE_BOARDS = {
   distances: [300, 150],
@@ -305,6 +295,19 @@ export const DAMAGE = {
   bumpDamage: 0.03,
   topFloor: 0.92,
   accelFloor: 0.85,
+};
+
+/** Pit box past the line (pits.js): slow through it for fresh tyres + repairs. */
+export const PITS = {
+  arcStart: 60,
+  arcEnd: 180,
+  lateral: 38,
+  latHalf: 16,
+  serviceSeconds: 1.0,
+  pitSpeed: 90,
+  wearThreshold: 0.25,
+  damageThreshold: 0.12,
+  approach: 420,
 };
 
 /** Where the best total time is kept between visits (this browser only). */

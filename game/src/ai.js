@@ -1,10 +1,10 @@
-// Rival drivers: each follows the centreline with its own lateral offset and
-// lookahead, steers around a car close ahead instead of bumping through it,
-// brakes for the curvature ahead (so corners reward braking early), and is
-// rubber-banded toward the player's progress so the field stays close for
-// the whole race. The player's screenshot autopilot uses this same
-// controller, which keeps the staged frames honest.
-import { ROAD_HALF_WIDTH, RUBBER_BAND, TYRES } from './config.js';
+// Rival drivers: each follows the centreline with its own lateral offset
+// and lookahead, steers around a car close ahead instead of bumping
+// through it, brakes for the curvature ahead (so corners reward braking
+// early), and is rubber-banded toward the player's progress so the field
+// stays close for the whole race.
+import { PITS, ROAD_HALF_WIDTH, RUBBER_BAND, TYRES } from './config.js';
+import { inPitBox, needsPit } from './pits.js';
 import { wetCornerScale } from './weather.js';
 
 function wrapAngle(a) {
@@ -49,7 +49,13 @@ export function driveInput(car, driver, track, playerProgress, time, cars) {
   // already on) with room to pass, inside the road. Contact (world.js)
   // is the backstop when the pass is mistimed, not the passing move.
   let aimLat = driver.offset + wobble;
-  if (cars) {
+  // Pit stop (pits.js): a worn or bent rival aims for the box and
+  // brakes to the limiter on approach; the pass waits until serviced.
+  const lapArc = ((car.progress % track.length) + track.length) % track.length;
+  const distToBox = (PITS.arcStart - lapArc + track.length) % track.length;
+  const pitMode = needsPit(car, track) && (distToBox < PITS.approach || inPitBox(car, track));
+  if (pitMode) aimLat = PITS.lateral;
+  if (cars && !pitMode) {
     for (const other of cars) {
       if (other === car) continue;
       const gap = other.progress - car.progress;
@@ -92,6 +98,9 @@ export function driveInput(car, driver, track, playerProgress, time, cars) {
   // In a rival's slipstream on a straight, stay in the throttle and let
   // the wake pull the car up to the pass; corners still brake first.
   if (car.slipping && curve < 0.002) targetSpeed = Math.max(targetSpeed, spec.topSpeed * 1.08);
+  // Pit approach (pits.js): brake to the limiter early enough to be
+  // counted in the box; burst and draft never override the limiter.
+  if (pitMode) targetSpeed = Math.min(targetSpeed, PITS.pitSpeed);
 
   let throttle = 0;
   let brake = 0;

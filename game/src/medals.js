@@ -1,11 +1,8 @@
-// Medals: nine per-race feats the player can earn, kept in a case
-// across races and visits. Each medal rewards a behaviour the racing
-// already asks for — braking cleanly, taking the pads, holding a
-// draft, drifting, chasing the ghost's lap — so the finish screen
-// shows goals beyond the single result, beside the championship
-// points. Pure bookkeeping on the race's recorded feats (world.js
-// counts them without touching physics or randomness): no drawing,
-// no physics, so a seed still fixes every race and every medal.
+// Medals: nine per-race feats the player can earn, kept in a case across
+// races and visits. Each medal rewards a behaviour the racing already
+// asks for — braking cleanly, taking the pads, holding a draft,
+// drifting, chasing the ghost's lap — so the finish screen shows goals
+// beyond the single result, beside the championship points.
 import { MEDALS } from './config.js';
 
 /** The nine medals, in case order: id for storage, name for screens. */

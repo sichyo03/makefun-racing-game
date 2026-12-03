@@ -48,7 +48,11 @@ from the three dry ones. Scrapes and hard bumps damage every car
 alike — a battered car tops out lower and pulls slower out of
 corners, the HUD shows the damage beside the tyre bar, and a clean
 driver keeps full pace to the flag, so staying off the wall pays
-twice over. Countdown start
+twice over. A pit box sits past the start line on every circuit:
+brake to the limiter, drive through the marked box, and the crew
+fits fresh tyres and repairs the damage — rivals stop once on lap
+two when worn or bent, and a clean car stays out and keeps its time.
+Countdown start
 lights, lap counter, position, race clock,
 speedometer and minimap.
 Keyboard (arrows / WASD + Space) or mouse (steer + hold). Plain canvas, no

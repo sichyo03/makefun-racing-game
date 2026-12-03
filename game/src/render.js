@@ -1,12 +1,9 @@
 // Drawing only: race state in, pixels out. A north-up camera follows the
-// player's car over Coral Bay Circuit — grass, shore water, the ribbon of
-// road with red-and-white kerbs, a checkered start/finish line, named
-// corners — and the interface lives in panels at the frame's edges, off the
-// road: lap counter, position, race clock, a big speed readout with gauge,
-// and a minimap with every car on it. Smoke, dust, sparks, skid marks and
-// speed streaks make speed and drifting readable in a still frame; on the
-// wet lap (Lantern Pass in the rain, weather.js) rain streaks, spray
-// behind moving cars and a WET readout make the weather readable too.
+// player's car over Coral Bay Circuit — grass, shore water, the ribbon
+// of road with red-and-white kerbs, a checkered start/finish line, named
+// corners — and the interface lives in panels at the frame's edges, off
+// the road: lap counter, position, race clock, a big speed readout with
+// gauge, and a minimap with every car on it.
 import { CAMERA_WIDTH, CARS, CHAMPIONSHIP, FIELD, FONT, GAME_TITLE, GARAGE, GHOST, GRID_CAMERA, KMH_PER_UNIT, PALETTE, RACE_LAPS, ROAD_HALF_WIDTH, SMOKE, STATUS_LABEL, TUNES, WEATHER } from './config.js';
 import { tuneName } from './tunes.js';
 import { championshipStandings, driverName, shortDriverName } from './championship.js';
@@ -271,6 +268,43 @@ export function createRenderer(canvas, track) {
       context.textBaseline = 'alphabetic';
     }
 
+    // Pit box (pits.js): white-edged box on one side of the start
+    // straight past the line, with a PIT board before it — slow
+    // through the box for fresh tyres and repairs.
+    {
+      const box = track.pitBox;
+      const pa = track.atArc(box.arcStart);
+      const pb = track.atArc(box.arcEnd);
+      const rax = -pa.ty; const ray = pa.tx;
+      const rbx = -pb.ty; const rby = pb.tx;
+      const latA = box.lateral - 16; const latB = box.lateral + 16;
+      context.strokeStyle = 'rgba(240,244,255,0.9)';
+      context.lineWidth = 4;
+      context.beginPath();
+      context.moveTo(pa.x + rax * latA, pa.y + ray * latA);
+      context.lineTo(pb.x + rbx * latA, pb.y + rby * latA);
+      context.lineTo(pb.x + rbx * latB, pb.y + rby * latB);
+      context.lineTo(pa.x + rax * latB, pa.y + ray * latB);
+      context.closePath();
+      context.stroke();
+      const bp = track.atArc(box.arcStart - 80);
+      const bx = bp.x + -bp.ty * (ROAD_HALF_WIDTH + 44);
+      const by = bp.y + bp.tx * (ROAD_HALF_WIDTH + 44);
+      context.fillStyle = PALETTE.panel;
+      context.fillRect(bx - 27, by - 19, 54, 38);
+      context.fillStyle = '#3ddc84';
+      context.fillRect(bx - 27, by - 19, 54, 8);
+      context.strokeStyle = PALETTE.panelEdge;
+      context.lineWidth = 2;
+      context.strokeRect(bx - 27, by - 19, 54, 38);
+      context.font = `800 24px ${FONT}`;
+      context.fillStyle = PALETTE.text;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('PIT', bx, by + 5);
+      context.textBaseline = 'alphabetic';
+    }
+
     // Corner name boards on the outside of each named corner.
     for (const m of cornerMarks) {
       const bx = m.x + -m.ty * (ROAD_HALF_WIDTH + 44);
@@ -355,7 +389,10 @@ export function createRenderer(canvas, track) {
    * The best-lap ghost: a translucent pale copy of the player's own car
    * replaying the fastest lap (ghost.js), drawn under the real field.
    * Same silhouette, ghost colours, no flame or wake — a still frame
-   * reads it as "your best lap, racing beside you".
+   * reads it as "your best lap, racing beside you". A dashed ring and
+   * a GHOST tag mark it, so at contact-sheet shrink it never reads as
+   * the white Arrow rival or a spray fan: the delta pill's car is the
+   * ringed one, beside the player.
    */
   function drawGhostCar(state) {
     const pose = state.ghostPose;
@@ -368,6 +405,17 @@ export function createRenderer(canvas, track) {
       steerVisual: 0, slipping: false, boosting: false, isPlayer: false,
     });
     context.restore();
+    context.save();
+    context.translate(pose.x, pose.y);
+    context.strokeStyle = GHOST.color;
+    context.lineWidth = 2;
+    context.setLineDash([6, 4]);
+    context.beginPath();
+    context.arc(0, 0, 26, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+    text('GHOST', pose.x, pose.y - 34, 12, GHOST.color, 'center', 800);
   }
 
   /**
@@ -609,13 +657,13 @@ export function createRenderer(canvas, track) {
   }
 
   /**
-   * The status call (BOOST! / SLIPSTREAM! / DRIFT! / OFF ROAD) in its
-   * own pill, centred on the speed gauge and clear above the speed
-   * panel by STATUS_LABEL.gapAboveSpeedPanel: the dark backing keeps
-   * the call readable over asphalt, grass, kerbs and brake boards
-   * alike, and the gap keeps it off the panel edge, so a still frame
-   * at contact-sheet shrink still reads the burst, draft or slide.
-   */
+ * The status call (BOOST! / SLIPSTREAM! / DRIFT! / OFF ROAD) in its own
+ * pill, centred on the speed gauge and clear above the speed panel by
+ * STATUS_LABEL.gapAboveSpeedPanel: the dark backing keeps the call
+ * readable over asphalt, grass, kerbs and brake boards alike, and the
+ * gap keeps it off the panel edge, so a still frame at contact-sheet
+ * shrink still reads the burst, draft or…
+ */
   function drawStatusLabel(label, color, gx) {
     context.font = `800 ${STATUS_LABEL.fontSize}px ${FONT}`;
     const pillW = Math.ceil(context.measureText(label).width) + STATUS_LABEL.pillPadX * 2;
@@ -629,16 +677,13 @@ export function createRenderer(canvas, track) {
   }
 
   /**
-   * Sector splits in their own pill under the lap panel (and under
-   * the ghost pill when it shows): S1/S2/S3 times for this lap, each
-   * completed sector with its delta against the best lap's same
-   * sector (green ahead, red behind), the sector being driven with
-   * its live clock in accent yellow. Lap one shows times alone —
-   * there is no best lap to split against yet. The live clock
-   * carries no ellipsis: at contact-sheet shrink "2.9…" reads as
-   * truncated placeholder text, so colour alone marks it running.
-   * Hidden on the grid and over results.
-   */
+ * Sector splits in their own pill under the lap panel (and under the
+ * ghost pill when it shows): S1/S2/S3 times for this lap, each completed
+ * sector with its delta against the best lap's same sector (green ahead,
+ * red behind), the sector being driven with its live clock in accent
+ * yellow. Lap one shows times alone — there is no best lap to split
+ * against yet.
+ */
   function drawSectorTimes(state, y) {
     const view = state.sectorView;
     if (!view || state.player.finished) return;
@@ -677,16 +722,11 @@ export function createRenderer(canvas, track) {
   }
 
   /**
-   * Tyre remaining and damage taken in one pill under the sector
-   * pill: each half carries its label, bar and percentage — tyres
-   * green while fresh, amber as the rubber goes off, red near the
-   * grip floor; damage green while straight, amber once bent, red
-   * when wrecked — so late-race slide and every scrape read in a
-   * still frame beside the lap counter (tyres.js and damage.js own
-   * the wear and the bending; car.js applies both scales). One pill
-   * for both keeps the stack short enough to stay off the road and
-   * off the brake boards behind it.
-   */
+ * Tyre remaining and damage taken in one pill under the sector pill:
+ * each half carries its label, bar and percentage — tyres green while
+ * fresh, amber as the rubber goes off, red near the grip floor; damage
+ * green while straight, amber once bent, red when wrecked
+ */
   function drawTyreDamageReadout(state, y) {
     panel(16, y, 300, 32);
     const tyrePct = tyrePercent(state.player);
@@ -752,13 +792,11 @@ export function createRenderer(canvas, track) {
       text('vs best lap', 300, 164, 13, PALETTE.muted, 'right');
     }
 
-    // Sector splits under the ghost pill (or the lap panel on lap
-    // one, before any best lap exists to split against), then the
-    // combined tyre/damage readout under whichever pills showed —
-    // the stack never leaves a gap on the grid, where no sector is
-    // timed yet — and the combined weather/tune pill closing it.
-    // Two combined pills keep the stack two rows shorter, off the
-    // road and off the brake boards behind it.
+    // Sector splits under the ghost pill (or the lap panel on lap one,
+    // before any best lap exists to split against), then the combined
+    // tyre/damage readout under whichever pills showed — the stack never
+    // leaves a gap on the grid, where no sector is timed yet — and the
+    // combined weather/tune pill closing it.
     const sectorShown = Boolean(state.sectorView) && !player.finished;
     drawSectorTimes(state, ghostShown ? 182 : 142);
     const tyreY = (ghostShown ? 182 : 142) + (sectorShown ? 40 : 0);
@@ -787,7 +825,8 @@ export function createRenderer(canvas, track) {
     // One status call at a time, burst first: it rides in its own pill
     // clear above the speed panel (drawStatusLabel) so it never clips
     // on the panel edge or blends into the road and boards behind it.
-    if (player.boosting) drawStatusLabel('BOOST!', '#40e0ff', gx);
+    if (player.pitting) drawStatusLabel('PIT SERVICE', '#3ddc84', gx);
+    else if (player.boosting) drawStatusLabel('BOOST!', '#40e0ff', gx);
     else if (player.slipping) drawStatusLabel('SLIPSTREAM!', '#96dcff', gx);
     else if (player.drifting) drawStatusLabel('DRIFT!', PALETTE.accent, gx);
     else if (player.offRoad) drawStatusLabel('OFF ROAD', PALETTE.amber, gx);

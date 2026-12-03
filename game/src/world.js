@@ -1,16 +1,15 @@
-// Race state and rules, with no drawing and no browser in it: the grid, the
-// countdown, laps, positions, the finish, car-to-car contact, tyre wear
-// (tyres.js), damage (damage.js), the best-lap ghost (ghost.js), sector timing (sectors.js),
-// and the particle field (tyre smoke, grass dust, barrier sparks, skid marks).
-// step() advances one fixed step
-// and returns what happened as bit flags so the caller can react with sound
-// and announcements without the world knowing about either.
+// Race state and rules, with no drawing and no browser in it: the grid,
+// the countdown, laps, positions, the finish, car-to-car contact, tyre
+// wear (tyres.js), damage (damage.js), the best-lap ghost (ghost.js),
+// sector timing (sectors.js), and the particle field (tyre smoke, grass
+// dust, barrier sparks, skid marks).
 import { BARRIER_OFFSET, BOOST, CARS, COLLISION, COUNTDOWN_SECONDS, PARTICLE_POOL, RACE_LAPS, ROAD_HALF_WIDTH, SKID_POOL, SLIPSTREAM } from './config.js';
 import { createCar, placeOnGrid, stepCar, triggerBoost } from './car.js';
 import { createDriver, driveInput } from './ai.js';
 import { createGhostRecorder, ghostDeltaAt, ghostPoseAt, recordGhostStep, resetGhostRecorder } from './ghost.js';
 import { createSectorTracker, recordSectorStep, resetSectorTracker, sectorViewAt } from './sectors.js';
 import { damageOnBump, damageOnScrape } from './damage.js';
+import { inPitBox, pitServiceStep } from './pits.js';
 import { wearTyres, wearTyresOnScrape } from './tyres.js';
 import { applyTune, clampTuneIndex } from './tunes.js';
 
@@ -37,13 +36,13 @@ function driverOf(spec) {
 }
 
 /**
- * The eight specs on the grid when the player drives CARS[playerCarIndex]:
- * the chosen spec moves into the player's slot (renamed 'YOU · <car>') and
- * the rival who had it takes the Kestrel's spec under their own name, so
- * the field always fields all eight distinct cars and the default choice
- * (index 0) returns CARS untouched — a seeded race with the default car is
- * byte-for-byte the race it always was. The player's tune (tunes.js)
- * then scales the player's spec alone; Balanced leaves it untouched.
+ * The eight specs on the grid when the player drives
+ * CARS[playerCarIndex]: the chosen spec moves into the player's slot
+ * (renamed 'YOU · <car>') and the rival who had it takes the Kestrel's
+ * spec under their own name, so the field always fields all eight
+ * distinct cars and the default choice (index 0) returns CARS untouched
+ * — a seeded race with the default car is byte-for-byte the race it
+ * always was.
  */
 export function buildGridSpecs(playerCarIndex, tuneIndex = 0) {
   const tune = clampTuneIndex(tuneIndex);
@@ -101,7 +100,7 @@ export function createWorld(random, track, playerCarIndex = 0, tuneIndex = 0) {
     // hard bumps) and worst place held this race. Counted from flags
     // the physics already sets — read-only, no randomness, so a seed
     // still fixes every race exactly as before.
-    feats: { padHits: 0, slipSteps: 0, driftSteps: 0, scrapes: 0, worstPlace: 1 },
+    feats: { padHits: 0, slipSteps: 0, driftSteps: 0, scrapes: 0, worstPlace: 1, pitStops: 0 },
   };
 
   function reset() {
@@ -129,7 +128,7 @@ export function createWorld(random, track, playerCarIndex = 0, tuneIndex = 0) {
     state.ghostPose = null;
     resetSectorTracker(state.sectors);
     state.sectorView = null;
-    state.feats = { padHits: 0, slipSteps: 0, driftSteps: 0, scrapes: 0, worstPlace: 1 };
+    state.feats = { padHits: 0, slipSteps: 0, driftSteps: 0, scrapes: 0, worstPlace: 1, pitStops: 0 };
   }
 
   function spawnParticle(kind, x, y, vx, vy, life, size) {
@@ -223,15 +222,12 @@ export function createWorld(random, track, playerCarIndex = 0, tuneIndex = 0) {
   }
 
   /**
-   * Car-to-car contact, after every car has moved: overlapping pairs are
-   * pushed apart along the contact normal and trade their closing speed
-   * with a soft bounce, so the field jostles instead of ghosting through
-   * itself. The deepest circle pair of each car pair is the contact (one
-   * push per pair, in fixed order, so a seed still fixes the race). A
-   * hard hit throws sparks; returns true when the player's car took one,
-   * for the scrape thud. Pushed cars are re-located on the track (and
-   * kept inside the barrier) before laps and places are read.
-   */
+ * Car-to-car contact, after every car has moved: overlapping pairs are
+ * pushed apart along the contact normal and trade their closing speed
+ * with a soft bounce, so the field jostles instead of ghosting through
+ * itself. The deepest circle pair of each car pair is the contact (one
+ * push per pair, in fixed order, so a seed still fixes the race).
+ */
   function resolveCollisions() {
     let playerHard = false;
     const moved = new Set();
@@ -402,6 +398,7 @@ export function createWorld(random, track, playerCarIndex = 0, tuneIndex = 0) {
       const input = i === 0 ? playerInput : driveInput(car, drivers[i], track, playerProgress, state.time, cars);
       const wasScraping = car.scraping;
       checkSlipstream(car);
+      car.inPitBox = inPitBox(car, track);
       stepCar(car, track, input, dt, false);
       checkBoostPads(car);
       // Tyres wear from the flags this step set (tyres.js), uniformly
@@ -420,6 +417,8 @@ export function createWorld(random, track, playerCarIndex = 0, tuneIndex = 0) {
         if (car.slipping) state.feats.slipSteps += 1;
         if (car.drifting) state.feats.driftSteps += 1;
       }
+      // Pit service (pits.js): slow time in the box refits the car.
+      if (pitServiceStep(car, track, dt) && i === 0) state.feats.pitStops += 1;
       emitEffects(car, dt);
     }
 

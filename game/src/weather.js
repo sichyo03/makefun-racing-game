@@ -3,13 +3,7 @@
 // scales its lateral grip by wetGripScale, so slides run longer and
 // braking early matters more — and rival drivers ease their corner
 // targets on the wet lap (ai.js), braking earlier instead of sliding
-// wide. The same scale applies to the whole field, so the race stays
-// close while the wet lap plays differently from the three dry ones.
-// render.js draws the rain itself (streaks from rainStreaksAt, spray
-// behind moving cars) and the WET readout, so the weather reads in a
-// still frame, not just in the physics. No randomness of its own:
-// streaks are a pure function of race time, so a seed still fixes
-// every race and every screenshot exactly.
+// wide.
 import { FIELD, WEATHER } from './config.js';
 
 /** True when this circuit is the wet one (track.js marks the layout). */

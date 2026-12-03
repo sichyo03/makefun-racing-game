@@ -1,24 +1,17 @@
-// Circuit geometry: closed Catmull-Rom splines through hand-placed control
-// points. Four circuits, and they play differently: Coral Bay is a flowing
-// coastal lap (shore straight, sweeper, hairpin, S-curves), Dune Ridge is a
-// stop-start desert lap (long back straight, a left-right chicane, a
-// double-apex carousel), Lantern Pass is a tight night mountain lap in
-// the rain (switchbacks and a summit hairpin that punish carrying too
-// much speed, on wet asphalt that gives every car less grip — weather.js),
-// Rustfall Mesa is a dusk canyon lap (a long mesa straight into a canyon
-// hairpin, then gully esses and a sweeping descent). Each spline is sampled
-// once into a centreline with arc length, tangent and curvature per sample;
-// cars ask this module where the road is, never the other way round.
-import { BRAKE_BOARDS, ROAD_HALF_WIDTH } from './config.js';
+// Circuit geometry: closed Catmull-Rom splines through hand-placed
+// control points. Four circuits, and they play differently: Coral Bay is
+// a flowing coastal lap (shore straight, sweeper, hairpin, S-curves),
+// Dune Ridge is a stop-start desert lap (long back straight, a
+// left-right chicane, a double-apex carousel), Lantern Pass is a tight
+// night mountain lap in the rain (switchbacks and a summit hairpin…
+import { BRAKE_BOARDS, PITS, ROAD_HALF_WIDTH } from './config.js';
 
 /**
  * The four circuits. `points` run clockwise from just before the start
  * line; the spline is rotated so arc 0 (the line) sits on the start
  * straight. `corners` name the turns shown on boards and the minimap, by
- * control point. `theme` recolours the ground so the laps read apart at a
- * glance — coast day, desert day, mountain night, canyon dusk. Lantern
- * Pass alone carries `wet: true`: it is raced in the rain (weather.js),
- * so its asphalt gives every car less grip than the three dry laps.
+ * control point. `theme` recolours the ground so the laps read apart at
+ * a glance — coast day, desert day, mountain night, canyon dusk.
  */
 export const TRACKS = [
   {
@@ -111,9 +104,7 @@ function wrapAngle(a) {
  * tightest point (the apex a driver brakes for) and, when that corner's
  * allowed speed is slow enough to need real braking, stand distance
  * boards on the outside of the turn at the configured distances before
- * the apex. The allowed-speed rule matches the rival drivers' braking
- * (ai.js cornerSpeed: sqrt(260 / curvature)), so the boards mark the
- * braking zones the field actually uses — fast sweepers get none.
+ * the apex.
  */
 export function buildBrakeBoards(points, length, corners) {
   const count = points.length;
@@ -339,6 +330,7 @@ export function createTrack(index = 0) {
 
   return {
     points, count, length, spacing, locate, atArc, maxCurveAhead, bounds, boostPads, brakeBoards, sectorArcs,
+    pitBox: { arcStart: PITS.arcStart, arcEnd: PITS.arcEnd, lateral: PITS.lateral },
     halfWidth: ROAD_HALF_WIDTH,
     name: layout.name, tagline: layout.tagline, corners: layout.corners, theme: layout.theme,
     wet: Boolean(layout.wet),

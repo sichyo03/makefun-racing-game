@@ -1,11 +1,8 @@
-// Boot and the one loop: input is read every frame, the world advances in
-// fixed 1/60 s steps (several in a slow frame, none in a fast one), and the
-// renderer paints what is there. Screens: title, play (countdown, race,
-// finish), paused, results.
-//
-// ?seed=N fixes the grid and the rivals. ?shot=cover|start|race|finish
-// (with &seed=N) stages that scene instead of running the loop, paints it
-// twice and sets window.__shotReady for a screenshot.
+// Boot and the one loop: input is read every frame, the world advances
+// in fixed 1/60 s steps (several in a slow frame, none in a fast one),
+// and the renderer paints what is there. Screens: title, play
+// (countdown, race, finish), paused, results. ?seed=N fixes the grid and
+// the rivals.
 import { BEST_KEY, CAR_KEY, CHAMP_KEY, GAME_TITLE, GARAGE, MEDAL_KEY, RACE_LAPS, STEP, TUNE_KEY, TUNES } from './config.js';
 import { awardRace, createChampionship } from './championship.js';
 import { awardMedals, createMedalCase, evaluateRaceMedals, medalName } from './medals.js';

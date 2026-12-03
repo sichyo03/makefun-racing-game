@@ -3,7 +3,7 @@
 // lateral part decays by grip (handbrake cuts grip, so the car slides — a
 // drift you can see), and steering turns the heading in proportion to speed.
 // The road pushes back here too: grass drags, the barrier scrapes speed off.
-import { BARRIER_OFFSET, BOOST, PHYSICS, ROAD_HALF_WIDTH, SLIPSTREAM } from './config.js';
+import { BARRIER_OFFSET, BOOST, PHYSICS, PITS, ROAD_HALF_WIDTH, SLIPSTREAM } from './config.js';
 import { damageAccelScale, damageTopScale } from './damage.js';
 import { tyreGripScale } from './tyres.js';
 import { wetGripScale } from './weather.js';
@@ -26,6 +26,10 @@ export function createCar(spec, isPlayer) {
     draftLead: null,   // the car whose wake this one rides, for the renderer
     tyreWear: 0,       // 0 fresh .. 1 worn to the grip floor (tyres.js wears it)
     damage: 0,         // 0 undamaged .. 1 wrecked (damage.js bends it on scrapes and bumps)
+    pitTimer: 0,       // seconds of pit service banked in the box (pits.js)
+    pitting: false,    // true while service is counting (HUD reads this)
+    pitDone: false,    // true once serviced this race (pits.js)
+    inPitBox: false,   // true inside the box this step (world.js sets it; caps speed)
     steerVisual: 0,    // smoothed steering for the front wheels in the drawing
     // Race bookkeeping, owned by world.js but stored on the car.
     hint: 0,
@@ -72,6 +76,7 @@ export function placeOnGrid(car, track, arcBehind, lateral) {
   car.draftLead = null;
   car.tyreWear = 0; // fresh tyres on the grid, every race
   car.damage = 0; // undamaged on the grid, every race
+  car.pitTimer = 0; car.pitting = false; car.pitDone = false; car.inPitBox = false;
 }
 
 /** A boost pad was driven over: start (or refresh) the forward burst. */
@@ -116,16 +121,20 @@ export function stepCar(car, track, input, dt, locked) {
   // slower, so scrapes cost pace for the rest of the race — braking
   // early and staying off the wall keep full power to the flag.
   const topSpeed = spec.topSpeed * damageTopScale(car) * (onRoad ? 1 : PHYSICS.offRoadTopScale) * draftScale;
+  // Pit limiter (pits.js): while service counts, the car may not pull
+  // past pit speed — braking in earns the stop, blasting through the
+  // box on the racing line never does.
+  const cappedTop = car.pitting ? Math.min(topSpeed, PITS.pitSpeed) : topSpeed;
 
   // Engine, brake and reverse along the heading.
-  if (input.throttle > 0 && vf < topSpeed) {
-    vf += spec.accel * damageAccelScale(car) * input.throttle * dt * (1 - Math.max(0, vf) / (topSpeed * 1.6));
+  if (input.throttle > 0 && vf < cappedTop) {
+    vf += spec.accel * damageAccelScale(car) * input.throttle * dt * (1 - Math.max(0, vf) / (cappedTop * 1.6));
   }
-  if (car.boosting && vf < topSpeed) {
-    vf += BOOST.accel * dt * (1 - Math.max(0, vf) / (topSpeed * 1.6));
+  if (car.boosting && vf < cappedTop) {
+    vf += BOOST.accel * dt * (1 - Math.max(0, vf) / (cappedTop * 1.6));
   }
-  if (car.slipping && onRoad && !car.boosting && vf < topSpeed) {
-    vf += SLIPSTREAM.accel * dt * (1 - Math.max(0, vf) / (topSpeed * 1.6));
+  if (car.slipping && onRoad && !car.boosting && vf < cappedTop) {
+    vf += SLIPSTREAM.accel * dt * (1 - Math.max(0, vf) / (cappedTop * 1.6));
   }
   if (input.brake > 0) {
     if (vf > 4) vf -= PHYSICS.brakeDecel * input.brake * dt;
