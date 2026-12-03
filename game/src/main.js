@@ -6,11 +6,12 @@
 // ?seed=N fixes the grid and the rivals. ?shot=cover|start|race|finish
 // (with &seed=N) stages that scene instead of running the loop, paints it
 // twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, GAME_TITLE, RACE_LAPS, STEP } from './config.js';
+import { BEST_KEY, CAR_KEY, CHAMP_KEY, GAME_TITLE, GARAGE, RACE_LAPS, STEP } from './config.js';
+import { awardRace, createChampionship } from './championship.js';
 import { createRandom } from './random.js';
 import { TRACKS, createTrack } from './track.js';
 import { createWorld, EVENT_COUNT_TICK, EVENT_FINISH, EVENT_GO, EVENT_SCRAPE, formatTime } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, ACTION_RESTART, ACTION_TRACK, createInput } from './input.js';
+import { ACTION_CAR, ACTION_CONFIRM, ACTION_PAUSE, ACTION_RESTART, ACTION_TRACK, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { createSound } from './sound.js';
 import { stageShot } from './shots.js';
@@ -25,18 +26,33 @@ const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() 
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-// Two circuits: T on the title or results screen rebuilds the world on the
-// other one. The race screenshot stages Dune Ridge so the sheet shows both.
-let trackIndex = shot === 'race' ? 1 : 0;
+// Three circuits: T on the title or results screen rebuilds the world on
+// the next one. The screenshots spread across all three — race on Lantern
+// Pass, finish on Dune Ridge, the rest on Coral Bay — so the sheet shows
+// every track's shape and theme.
+let trackIndex = shot === 'race' ? 2 : shot === 'finish' ? 1 : 0;
+// Three garage cars: C on the title or results screen rebuilds the world
+// with the next one in the player's slot (world.js swaps the specs, so
+// the grid always fields all eight cars). The start screenshot stages
+// the Longtail — the countdown holds every car still, so the frame shows
+// the chosen car on the grid with no physics change — and every other
+// shot keeps the default Kestrel, exactly as before.
+let garageIndex = shot === 'start' ? GARAGE.length - 1 : shot ? 0 : readCarChoice();
 let track = createTrack(trackIndex);
-let world = createWorld(createRandom(seed), track);
+let world = createWorld(createRandom(seed), track, GARAGE[garageIndex]);
 let renderer = createRenderer(canvas, track);
 
 function switchTrack() {
   trackIndex = (trackIndex + 1) % TRACKS.length;
   track = createTrack(trackIndex);
-  world = createWorld(createRandom(seed), track);
+  world = createWorld(createRandom(seed), track, GARAGE[garageIndex]);
   renderer = createRenderer(canvas, track);
+}
+
+function switchCar() {
+  garageIndex = (garageIndex + 1) % GARAGE.length;
+  saveCarChoice(garageIndex);
+  world = createWorld(createRandom(seed), track, GARAGE[garageIndex]);
 }
 
 function readBest() {
@@ -55,11 +71,55 @@ function saveBest(value) {
   }
 }
 
+// The garage choice outlives any one world (track switches rebuild it),
+// so it lives here and is kept between visits like the best time. A
+// stored index outside the garage falls back to the default car.
+function readCarChoice() {
+  try {
+    const stored = Number.parseInt(window.localStorage.getItem(CAR_KEY) ?? '', 10);
+    if (Number.isInteger(stored) && stored >= 0 && stored < GARAGE.length) return stored;
+  } catch {
+    // Fall through to the default car.
+  }
+  return 0;
+}
+
+function saveCarChoice(index) {
+  try {
+    window.localStorage.setItem(CAR_KEY, String(index));
+  } catch {
+    // Storage can be off: the choice then lasts this visit only.
+  }
+}
+
+// The championship season outlives any one world (track switches rebuild
+// the world), so it lives here and is kept between visits like the best
+// time. A malformed stored table falls back to a fresh season.
+function readChampionship() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(CHAMP_KEY) ?? 'null');
+    if (stored && Number.isInteger(stored.round) && stored.points && typeof stored.points === 'object') {
+      return { round: stored.round, points: stored.points, lastAward: stored.lastAward ?? {} };
+    }
+  } catch {
+    // Fall through to a fresh season.
+  }
+  return createChampionship();
+}
+
+function saveChampionship(championship) {
+  try {
+    window.localStorage.setItem(CHAMP_KEY, JSON.stringify(championship));
+  } catch {
+    // Storage can be off: the season then lasts this visit only.
+  }
+}
+
 function runShot(name) {
   const scene = stageShot(name, world, track);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
+    renderer.draw(world.state, scene.screen, scene.best, scene.championship, garageIndex);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -72,6 +132,7 @@ function runGame() {
   const sound = createSound();
   let screen = SCREEN_TITLE;
   let best = readBest();
+  const championship = readChampionship();
   let accumulator = 0;
   let last = performance.now();
   let lastLapSeen = 1;
@@ -97,16 +158,24 @@ function runGame() {
       best = t;
       saveBest(best);
     }
+    // This finish scores championship points and advances the season.
+    awardRace(championship, world.state.results);
+    saveChampionship(championship);
     sound.finish();
     sound.engine(0, false);
-    announce(`Finished ${world.state.player.place} of ${world.state.cars.length} in ${formatTime(t)}.`);
+    announce(`Finished ${world.state.player.place} of ${world.state.cars.length} in ${formatTime(t)}. Championship round ${championship.round} scored.`);
   }
 
   function handleActions() {
     const actions = input.takeActions();
     if (actions & ACTION_TRACK && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) {
       switchTrack();
-      announce(`${track.name}. Press Space to race, T for the other track.`);
+      announce(`${track.name}. Press Space to race, T for the next track, C to change car.`);
+      return;
+    }
+    if (actions & ACTION_CAR && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) {
+      switchCar();
+      announce(`Your car: ${world.state.player.spec.name}. Press Space to race, C for the next car.`);
       return;
     }
     if (actions & ACTION_RESTART && screen !== SCREEN_TITLE) {
@@ -159,7 +228,7 @@ function runGame() {
     } else {
       accumulator = 0;
     }
-    renderer.draw(world.state, screen, best);
+    renderer.draw(world.state, screen, best, championship, garageIndex);
   }
 
   // Leaving the tab pauses a running race rather than letting it run unseen.
@@ -171,7 +240,7 @@ function runGame() {
     }
   });
 
-  announce(`${GAME_TITLE} at ${track.name}. Press Space or click to race, T to switch track.`);
+  announce(`${GAME_TITLE} at ${track.name}. Press Space or click to race, T to switch track, C to change car.`);
   requestAnimationFrame(frame);
 }
 

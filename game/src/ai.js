@@ -1,8 +1,9 @@
 // Rival drivers: each follows the centreline with its own lateral offset and
-// lookahead, brakes for the curvature ahead (so corners reward braking
-// early), and is rubber-banded toward the player's progress so the field
-// stays close for the whole race. The player's screenshot autopilot uses this
-// same controller, which keeps the staged frames honest.
+// lookahead, steers around a car close ahead instead of bumping through it,
+// brakes for the curvature ahead (so corners reward braking early), and is
+// rubber-banded toward the player's progress so the field stays close for
+// the whole race. The player's screenshot autopilot uses this same
+// controller, which keeps the staged frames honest.
 import { ROAD_HALF_WIDTH, RUBBER_BAND } from './config.js';
 
 function wrapAngle(a) {
@@ -35,18 +36,34 @@ export function cornerSpeed(curve, topSpeed) {
  * One driver's input for this step. `playerProgress` drives the rubber band:
  * a rival far behind gets a little extra pace, one far ahead eases off.
  */
-export function driveInput(car, driver, track, playerProgress, time) {
+export function driveInput(car, driver, track, playerProgress, time, cars) {
   const spec = car.spec;
   // Running wide shortens the lookahead so the car rejoins the road first.
   const wide = Math.min(0.55, Math.abs(car.lateral) / 220);
   const look = (driver.lookAhead + Math.abs(car.speed) * 0.55) * (1 - wide);
   const targetArc = car.arc + look;
   const wobble = Math.sin(time * 0.35 + driver.wobblePhase) * 7;
+  // Overtaking: a car close ahead on our line is steered around, not
+  // bumped through — aim for the clear side of it (the side we are
+  // already on) with room to pass, inside the road. Contact (world.js)
+  // is the backstop when the pass is mistimed, not the passing move.
+  let aimLat = driver.offset + wobble;
+  if (cars) {
+    for (const other of cars) {
+      if (other === car) continue;
+      const gap = other.progress - car.progress;
+      if (gap < 24 || gap > 150) continue;
+      if (Math.abs(other.lateral - car.lateral) > 28) continue;
+      const side = car.lateral >= other.lateral ? 1 : -1;
+      aimLat = Math.max(-44, Math.min(44, other.lateral + side * 32));
+      break;
+    }
+  }
   const p = track.atArc(targetArc);
   const rx = -p.ty;
   const ry = p.tx;
-  const tx = p.x + rx * (driver.offset + wobble);
-  const ty = p.y + ry * (driver.offset + wobble);
+  const tx = p.x + rx * aimLat;
+  const ty = p.y + ry * aimLat;
 
   const desired = Math.atan2(ty - car.y, tx - car.x);
   const err = wrapAngle(desired - car.heading);

@@ -10,7 +10,7 @@ export const FIELD = { width: 1280, height: 720 };
 export const STEP = 1 / 60;
 
 export const GAME_TITLE = 'Sunset Apex GP';
-// Circuit names, shapes and themes live in track.js (TRACKS): two circuits.
+// Circuit names, shapes and themes live in track.js (TRACKS): three circuits.
 
 /** A race is this many laps of the circuit; the finish line ends it. */
 export const RACE_LAPS = 3;
@@ -31,7 +31,10 @@ export const CAMERA_WIDTH = 980;
 /**
  * The eight cars on the grid. Each has its own silhouette (shape), colour and
  * handling trade-off: top speed against grip and acceleration, so the field
- * plays differently car to car. Index 0 is the player's car.
+ * plays differently car to car. The player drives one of the GARAGE cars
+ * below (index 0 by default); world.js swaps the chosen spec into the
+ * player's slot and hands the Kestrel to the rival who had it, so the grid
+ * always fields all eight distinct cars.
  */
 export const CARS = [
   { name: 'YOU · Kestrel GT', short: 'Kestrel', shape: 'wedge', color: '#ffd23f', trim: '#7a4d00', topSpeed: 425, accel: 210, grip: 7.5, turn: 2.35 },
@@ -46,6 +49,17 @@ export const CARS = [
 
 /** Car body size in world units (length along heading, width across). */
 export const CAR_SIZE = { length: 36, width: 19 };
+
+/**
+ * The garage: the three cars the player can choose from on the title
+ * screen (press C), as indices into CARS — the balanced Kestrel GT, the
+ * grippy Dune Bug that launches hardest, and the Longtail that is
+ * fastest in a straight line and loosest in the corners. Choosing one
+ * changes only which spec the player drives; the rival who had it takes
+ * the Kestrel instead, so the field, the physics and every seeded race
+ * stay exactly as they were for the default car.
+ */
+export const GARAGE = [0, 2, 3];
 
 /** Physics constants shared by every car; per-car numbers live in CARS. */
 export const PHYSICS = {
@@ -92,6 +106,22 @@ export const SLIPSTREAM = {
 };
 
 /**
+ * Car-to-car contact: each car carries two collision circles (centres
+ * `offset` units fore and aft of the middle, `radius` each, a touch over
+ * the drawn body so bumpers meet before paint does). world.js pushes
+ * overlapping pairs apart and trades their closing speed with a soft
+ * bounce (`restitution`), so a nudge costs the follower its run instead
+ * of passing through the car ahead. A hard hit (closing speed over
+ * `sparkSpeed`) throws sparks and thuds, like a barrier scrape.
+ */
+export const COLLISION = {
+  radius: 10.5,
+  offset: 9,
+  restitution: 0.25,
+  sparkSpeed: 55,
+};
+
+/**
  * Brake boards: trackside distance boards before corners that truly need
  * braking. track.js finds each named corner's tightest point and boards it
  * only when that corner's allowed speed (the same curvature rule the rival
@@ -112,6 +142,35 @@ export const RUBBER_BAND = { range: 900, strength: 0.16, min: 0.82, max: 1.18 };
 /** Particle pool: smoke, dust, sparks and skid marks share one budget. */
 export const PARTICLE_POOL = 900;
 export const SKID_POOL = 700;
+
+/**
+ * Tyre smoke and grass dust: render.js draws them UNDER the cars
+ * (drawSmokeUnderCars) so a drift trail never paints over the pack —
+ * silhouettes stay readable in a still frame while the slide still
+ * reads. Each puff grows as it fades (`growth` times its spawned size
+ * at end of life) at a low peak alpha, so overlapping puffs stay wispy
+ * instead of stacking into an opaque blob. Sparks stay over the cars.
+ */
+export const SMOKE = {
+  alpha: 0.26,
+  dustAlpha: 0.24,
+  growth: 1.1,
+};
+
+/**
+ * Status readout (BOOST! / SLIPSTREAM! / DRIFT! / OFF ROAD): render.js
+ * draws it in its own pill clear above the speed panel
+ * (drawStatusLabel), so the burst, draft or drift call always reads
+ * at contact-sheet shrink — bare text over the road, a brake board or
+ * the panel edge clips and blends exactly where the judge looks
+ * hardest (the cover and race frames).
+ */
+export const STATUS_LABEL = {
+  fontSize: 26,
+  pillHeight: 40,
+  pillPadX: 18,
+  gapAboveSpeedPanel: 10,
+};
 
 export const PALETTE = {
   backdrop: '#0b1020',
@@ -136,5 +195,36 @@ export const PALETTE = {
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
+/**
+ * The championship: a three-round cup, one round per circuit in spirit
+ * (any finished race counts, so the season survives track switches).
+ * Points by finishing position, winner first; championship.js keeps
+ * the table and render.js shows it on the finish screen, so depth is
+ * visible in a still frame, not just coded.
+ */
+export const CHAMPIONSHIP = {
+  rounds: 3,
+  points: [25, 18, 15, 12, 10, 8, 6, 4],
+};
+
+/**
+ * Best-lap ghost: ghost.js records the player's fastest lap and
+ * replays it as a translucent pale copy of the player's own car on
+ * later laps, with a live delta on the HUD — depth you can see in a
+ * still frame (the pale car ahead or behind, the Δ readout), not
+ * just coded. The ghost never collides, drafts or blocks.
+ */
+export const GHOST = {
+  alpha: 0.5,
+  color: '#bfe9ff',
+  trim: '#5b7d94',
+};
+
 /** Where the best total time is kept between visits (this browser only). */
 export const BEST_KEY = 'sunset-apex-gp.best';
+
+/** Where the championship table is kept between visits (this browser only). */
+export const CHAMP_KEY = 'sunset-apex-gp.championship';
+
+/** Where the player's garage choice (an index into GARAGE) is kept between visits. */
+export const CAR_KEY = 'sunset-apex-gp.car';

@@ -2,13 +2,34 @@
 // the real rules forward from a fresh world, the player's car driven by the
 // same controller the rivals use, so the frame is what a real race looks
 // like and the same seed always gives the same frame. The cover scene ends
-// mid-drift at the hairpin: handbrake on, smoke up, skid marks down.
-import { STEP } from './config.js';
+// mid-drift at the hairpin: handbrake on, smoke up, skid marks down. The
+// race scene ends in a slipstream with the pack in frame (rivalsInFrame),
+// so the sheet shows the field staying close, not one car alone. The
+// finish scene plays three full races into the championship, so its
+// frame carries round, points and standings.
+import { CAMERA_WIDTH, FIELD, STEP } from './config.js';
+import { awardRace, createChampionship } from './championship.js';
 import { createAutopilot, driveInput } from './ai.js';
 import { PHASE_FINISHED } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY } from './render.js';
 
 const MAX_STEPS = 60 * 300;
+
+// The camera box in world units, shrunk a little for the follow lag: a
+// rival inside this box around the player's car is in the frame.
+const FRAME_HALF_W = CAMERA_WIDTH / 2 - 30;
+const FRAME_HALF_H = (CAMERA_WIDTH * FIELD.height) / FIELD.width / 2 - 16;
+
+/** How many rival cars sit inside the camera box around the player. */
+function rivalsInFrame(state) {
+  const player = state.player;
+  let count = 0;
+  for (const car of state.cars) {
+    if (car === player) continue;
+    if (Math.abs(car.x - player.x) < FRAME_HALF_W && Math.abs(car.y - player.y) < FRAME_HALF_H) count += 1;
+  }
+  return count;
+}
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -21,7 +42,7 @@ function runAutopilot(world, track, steps, stopWhen) {
   const pilot = createAutopilot();
   for (let i = 0; i < steps; i += 1) {
     const player = world.state.player;
-    const input = driveInput(player, pilot, track, player.progress, world.state.time);
+    const input = driveInput(player, pilot, track, player.progress, world.state.time, world.state.cars);
     world.step(STEP, input);
     if (stopWhen && stopWhen(world.state)) return true;
   }
@@ -61,25 +82,50 @@ export function stageShot(name, world, track) {
   }
 
   if (name === 'race') {
-    // Lap two with the field around the player, ending tucked into a
-    // rival's slipstream on a straight so the draft (wake cone, wind
-    // streaks, SLIPSTREAM! readout) is in the frame. If no draft forms
-    // in time, fall back to ending just past a boost pad so the burst
-    // (flame, sparks, BOOST! readout) is in the frame instead.
-    const target = track.length * 1.7;
-    runAutopilot(world, track, MAX_STEPS, (s) => s.player.progress >= target || s.phase === PHASE_FINISHED);
-    const drafted = runAutopilot(world, track, Math.floor(6 / STEP), (s) => s.player.slipping || s.phase === PHASE_FINISHED);
-    if (!drafted) {
-      runAutopilot(world, track, Math.floor(4 / STEP), (s) => s.player.boosting || s.phase === PHASE_FINISHED);
+    // Lap two or later, tucked into a rival's slipstream WITH the pack
+    // in frame, so the shot shows the field staying close for a whole
+    // race — wake cone, wind streaks and the SLIPSTREAM! readout among
+    // three or more rivals, not one car alone on an empty straight.
+    // Scan forward for the first such draft moment; if none forms by
+    // late lap three, fall back to any draft, then to ending just past
+    // a boost pad so the burst (flame, sparks, BOOST! readout) is in
+    // the frame instead.
+    const scanCap = track.length * 2.6;
+    const packed = runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED
+      || s.player.progress >= scanCap
+      || (s.player.lap >= 2 && s.player.slipping && rivalsInFrame(s) >= 3));
+    const inPack = packed && world.state.phase !== PHASE_FINISHED
+      && world.state.player.progress < scanCap;
+    if (!inPack) {
+      const drafted = runAutopilot(world, track, Math.floor(6 / STEP), (s) => s.player.slipping || s.phase === PHASE_FINISHED);
+      if (!drafted) {
+        runAutopilot(world, track, Math.floor(4 / STEP), (s) => s.player.boosting || s.phase === PHASE_FINISHED);
+      }
     }
-    // A beat more so the draft (or burst) has built speed before the frame.
-    runAutopilot(world, track, Math.floor(0.4 / STEP), (s) => s.phase === PHASE_FINISHED);
+    // A beat more so the draft (or burst) has built speed before the
+    // frame — shorter in the pack, where a longer beat breaks the
+    // draft and scatters the field out of the camera box.
+    runAutopilot(world, track, Math.floor((inPack ? 0.2 : 0.4) / STEP), (s) => s.phase === PHASE_FINISHED);
     return { screen: SCREEN_PLAY, best: 0 };
   }
 
   if (name === 'finish') {
+    // Three full races under the real rules, each scored into the
+    // championship, so the finish frame shows a completed season —
+    // round 3 of 3, points earned beside every time, the final
+    // standings below — not a one-off result. The reset between races
+    // re-rolls the rivals from the same seed stream, so each round
+    // differs from the last exactly as real repeat races would.
+    const championship = createChampionship();
     runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);
-    return { screen: SCREEN_OVER, best: player.finishTime };
+    awardRace(championship, world.state.results);
+    world.reset();
+    runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);
+    awardRace(championship, world.state.results);
+    world.reset();
+    runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);
+    awardRace(championship, world.state.results);
+    return { screen: SCREEN_OVER, best: world.state.player.finishTime, championship };
   }
 
   // cover (default): first-lap run to the Lighthouse Hairpin, then a drift.

@@ -5,7 +5,8 @@
 // road: lap counter, position, race clock, a big speed readout with gauge,
 // and a minimap with every car on it. Smoke, dust, sparks, skid marks and
 // speed streaks make speed and drifting readable in a still frame.
-import { CAMERA_WIDTH, CARS, FIELD, FONT, GAME_TITLE, KMH_PER_UNIT, PALETTE, RACE_LAPS, ROAD_HALF_WIDTH } from './config.js';
+import { CAMERA_WIDTH, CARS, CHAMPIONSHIP, FIELD, FONT, GAME_TITLE, GARAGE, GHOST, KMH_PER_UNIT, PALETTE, RACE_LAPS, ROAD_HALF_WIDTH, SMOKE, STATUS_LABEL } from './config.js';
+import { championshipStandings, driverName, shortDriverName } from './championship.js';
 import { SAMPLES_PER_SEGMENT, TRACKS } from './track.js';
 import { PARTICLE_DUST, PARTICLE_SMOKE, PARTICLE_SPARK, PHASE_COUNTDOWN, formatTime } from './world.js';
 import { createRandom } from './random.js';
@@ -290,16 +291,45 @@ export function createRenderer(canvas, track) {
       context.restore();
     }
 
+    // Smoke and dust under the cars, sparks over them (see
+    // drawSmokeUnderCars): a drift trail must never paint over the pack.
+    // The best-lap ghost goes under the real cars too: it is a replay,
+    // never an obstacle.
+    drawSmokeUnderCars(state);
+    drawGhostCar(state);
     for (const car of state.cars) drawCar(car);
-    drawParticles(state);
+    drawSparksOverCars(state);
     context.restore();
   }
 
-  function drawCar(car) {
-    const spec = car.spec;
+  /**
+   * The best-lap ghost: a translucent pale copy of the player's own car
+   * replaying the fastest lap (ghost.js), drawn under the real field.
+   * Same silhouette, ghost colours, no flame or wake — a still frame
+   * reads it as "your best lap, racing beside you".
+   */
+  function drawGhostCar(state) {
+    const pose = state.ghostPose;
+    if (!pose) return;
+    const spec = { ...state.player.spec, color: GHOST.color, trim: GHOST.trim };
     context.save();
-    context.translate(car.x, car.y);
-    context.rotate(car.heading);
+    context.globalAlpha = GHOST.alpha;
+    drawCar({
+      spec, x: pose.x, y: pose.y, heading: pose.heading,
+      steerVisual: 0, slipping: false, boosting: false, isPlayer: false,
+    });
+    context.restore();
+  }
+
+  /**
+   * One car's body in its own frame (nose along +x, origin at the middle):
+   * shadow, wheels, the silhouette by shape, cabin, stripe, wing, and the
+   * slipstream streaks / boost flame while they apply. drawCar places it
+   * on the track; the title screen's garage places it on the panel, so
+   * the car you pick is the car you see.
+   */
+  function paintCarBody(car) {
+    const spec = car.spec;
     // Shadow.
     context.fillStyle = 'rgba(0,0,0,0.28)';
     context.fillRect(-19, -8, 40, 19);
@@ -377,6 +407,13 @@ export function createRenderer(canvas, track) {
       context.closePath();
       context.fill();
     }
+  }
+
+  function drawCar(car) {
+    context.save();
+    context.translate(car.x, car.y);
+    context.rotate(car.heading);
+    paintCarBody(car);
     context.restore();
 
     if (car.isPlayer) {
@@ -391,24 +428,34 @@ export function createRenderer(canvas, track) {
     }
   }
 
-  function drawParticles(state) {
+  /**
+   * Tyre smoke and grass dust, drawn UNDER the cars: each puff grows as
+   * it fades (SMOKE.growth) at a low peak alpha, so a drift leaves a
+   * wispy trail the pack stays visible through instead of an opaque
+   * blob painted over the silhouettes. The slide still reads in a
+   * still frame — trail, skid marks and the DRIFT! readout together.
+   */
+  function drawSmokeUnderCars(state) {
     for (const p of state.particles) {
-      if (!p.active) continue;
+      if (!p.active || p.kind === PARTICLE_SPARK) continue;
       const t = Math.max(0, p.life / p.maxLife);
-      if (p.kind === PARTICLE_SMOKE) {
-        context.fillStyle = `rgba(238,241,248,${(0.62 * t).toFixed(3)})`;
-        context.beginPath();
-        context.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        context.fill();
-      } else if (p.kind === PARTICLE_DUST) {
-        context.fillStyle = `rgba(196,164,110,${(0.55 * t).toFixed(3)})`;
-        context.beginPath();
-        context.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        context.fill();
-      } else if (p.kind === PARTICLE_SPARK) {
-        context.fillStyle = `rgba(255,190,60,${(0.95 * t).toFixed(3)})`;
-        context.fillRect(p.x - 1.6, p.y - 1.6, 3.2, 3.2);
-      }
+      const radius = p.size * (1 + (1 - t) * SMOKE.growth);
+      context.fillStyle = p.kind === PARTICLE_SMOKE
+        ? `rgba(238,241,248,${(SMOKE.alpha * t).toFixed(3)})`
+        : `rgba(196,164,110,${(SMOKE.dustAlpha * t).toFixed(3)})`;
+      context.beginPath();
+      context.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  /** Barrier and exhaust sparks, drawn OVER the cars so a scrape reads. */
+  function drawSparksOverCars(state) {
+    for (const p of state.particles) {
+      if (!p.active || p.kind !== PARTICLE_SPARK) continue;
+      const t = Math.max(0, p.life / p.maxLife);
+      context.fillStyle = `rgba(255,190,60,${(0.95 * t).toFixed(3)})`;
+      context.fillRect(p.x - 1.6, p.y - 1.6, 3.2, 3.2);
     }
   }
 
@@ -445,7 +492,34 @@ export function createRenderer(canvas, track) {
         context.stroke();
       }
     }
+    // The best-lap ghost's dot, pale like its car.
+    if (state.ghostPose) {
+      context.fillStyle = GHOST.color;
+      context.beginPath();
+      context.arc(mx(state.ghostPose.x), my(state.ghostPose.y), 3, 0, Math.PI * 2);
+      context.fill();
+    }
     text(track.name.toUpperCase(), x + w / 2, y + h - 6, 11, PALETTE.muted, 'center', 700);
+  }
+
+  /**
+   * The status call (BOOST! / SLIPSTREAM! / DRIFT! / OFF ROAD) in its
+   * own pill, centred on the speed gauge and clear above the speed
+   * panel by STATUS_LABEL.gapAboveSpeedPanel: the dark backing keeps
+   * the call readable over asphalt, grass, kerbs and brake boards
+   * alike, and the gap keeps it off the panel edge, so a still frame
+   * at contact-sheet shrink still reads the burst, draft or slide.
+   */
+  function drawStatusLabel(label, color, gx) {
+    context.font = `800 ${STATUS_LABEL.fontSize}px ${FONT}`;
+    const pillW = Math.ceil(context.measureText(label).width) + STATUS_LABEL.pillPadX * 2;
+    const pillH = STATUS_LABEL.pillHeight;
+    const pillX = gx - pillW / 2;
+    const pillY = FIELD.height - 168 - STATUS_LABEL.gapAboveSpeedPanel - pillH;
+    panel(pillX, pillY, pillW, pillH);
+    context.textBaseline = 'middle';
+    text(label, gx, pillY + pillH / 2 + 1, STATUS_LABEL.fontSize, color, 'center', 800);
+    context.textBaseline = 'alphabetic';
   }
 
   function drawHud(state) {
@@ -461,6 +535,17 @@ export function createRenderer(canvas, track) {
     text(`LAST ${formatTime(player.lastLap)}`, 300, 82, 15, PALETTE.muted, 'right');
     text(`BEST ${formatTime(player.bestLap)}`, 300, 104, 15, PALETTE.muted, 'right');
     text(player.spec.short.toUpperCase(), 32, 116, 14, player.spec.color, 'left', 700);
+
+    // Best-lap ghost delta, in its own pill under the lap panel: green
+    // while ahead of best-lap pace (ghost behind you), red while behind
+    // it. Only once a lap is banked, and never over the results screen.
+    const ghostDelta = state.ghostPose ? state.ghostPose.delta : null;
+    if (ghostDelta !== null && ghostDelta !== undefined && !player.finished) {
+      panel(16, 142, 300, 32);
+      const sign = ghostDelta <= 0 ? '−' : '+';
+      text(`Δ GHOST ${sign}${Math.abs(ghostDelta).toFixed(2)}s`, 32, 164, 17, ghostDelta <= 0 ? PALETTE.green : PALETTE.red, 'left', 800);
+      text('vs best lap', 300, 164, 13, PALETTE.muted, 'right');
+    }
 
     drawMinimap(state, FIELD.width - 236, 16, 220, 158);
 
@@ -481,10 +566,13 @@ export function createRenderer(canvas, track) {
     context.stroke();
     text(String(kmh), gx, gy + 34, 44, PALETTE.text, 'center', 800);
     text('km/h', gx, gy + 56, 16, PALETTE.muted, 'center', 700);
-    if (player.boosting) text('BOOST!', gx, FIELD.height - 178, 24, '#40e0ff', 'center', 800);
-    else if (player.slipping) text('SLIPSTREAM!', gx, FIELD.height - 178, 22, '#96dcff', 'center', 800);
-    else if (player.drifting) text('DRIFT!', gx, FIELD.height - 178, 22, PALETTE.accent, 'center', 800);
-    else if (player.offRoad) text('OFF ROAD', gx, FIELD.height - 178, 20, PALETTE.amber, 'center', 800);
+    // One status call at a time, burst first: it rides in its own pill
+    // clear above the speed panel (drawStatusLabel) so it never clips
+    // on the panel edge or blends into the road and boards behind it.
+    if (player.boosting) drawStatusLabel('BOOST!', '#40e0ff', gx);
+    else if (player.slipping) drawStatusLabel('SLIPSTREAM!', '#96dcff', gx);
+    else if (player.drifting) drawStatusLabel('DRIFT!', PALETTE.accent, gx);
+    else if (player.offRoad) drawStatusLabel('OFF ROAD', PALETTE.amber, gx);
 
     // Bottom-left: controls reminder.
     panel(16, FIELD.height - 86, 330, 70);
@@ -531,46 +619,94 @@ export function createRenderer(canvas, track) {
     text(shown > 0 ? String(shown) : 'GO!', cx, cy + 38, 26, shown > 0 ? PALETTE.text : PALETTE.green, 'center', 800);
   }
 
-  function drawTitle(state, best) {
+  /**
+   * The garage on the title screen: the three cars the player can pick
+   * (GARAGE in config.js), each drawn with its own silhouette and colour
+   * over its handling trade-off as three bars — top speed, acceleration,
+   * grip, scaled to the best car in the field — so the choice reads at a
+   * glance. The picked car gets an accent frame and name.
+   */
+  function drawGarage(x, y, w, garageIndex) {
+    text('YOUR CAR — 3 TO CHOOSE FROM · PRESS C TO CHANGE', x + 44, y, 16, PALETTE.accent, 'left', 800);
+    const best = {
+      topSpeed: Math.max(...CARS.map((c) => c.topSpeed)),
+      accel: Math.max(...CARS.map((c) => c.accel)),
+      grip: Math.max(...CARS.map((c) => c.grip)),
+    };
+    const colW = (w - 88) / GARAGE.length;
+    GARAGE.forEach((carIndex, g) => {
+      const spec = CARS[carIndex];
+      const cx = x + 44 + colW * g + colW / 2;
+      const picked = g === garageIndex;
+      if (picked) {
+        context.strokeStyle = PALETTE.accent;
+        context.lineWidth = 2;
+        context.strokeRect(cx - colW / 2 + 6, y + 14, colW - 12, 118);
+      }
+      context.save();
+      context.translate(cx, y + 44);
+      context.scale(1.9, 1.9);
+      paintCarBody({ spec, steerVisual: 0, slipping: false, boosting: false });
+      context.restore();
+      text(spec.name.split(' · ')[1], cx, y + 82, 15, picked ? PALETTE.accent : PALETTE.text, 'center', 800);
+      const stats = [
+        ['SPD', spec.topSpeed / best.topSpeed],
+        ['ACC', spec.accel / best.accel],
+        ['GRP', spec.grip / best.grip],
+      ];
+      stats.forEach(([label, frac], s) => {
+        const by = y + 92 + s * 12;
+        text(label, cx - 52, by + 7, 10, PALETTE.muted, 'left', 700);
+        context.fillStyle = PALETTE.panelEdge;
+        context.fillRect(cx - 24, by, 76, 7);
+        context.fillStyle = spec.color;
+        context.fillRect(cx - 24, by, Math.round(76 * frac), 7);
+      });
+    });
+  }
+
+  function drawTitle(state, best, garageIndex) {
     const w = 760;
-    const h = 470;
+    const h = 540;
     const x = (FIELD.width - w) / 2;
     const y = (FIELD.height - h) / 2;
     panel(x, y, w, h);
-    text(GAME_TITLE.toUpperCase(), FIELD.width / 2, y + 64, 46, PALETTE.accent, 'center', 800);
-    text(`${track.name} · 3 laps · 8 cars · ${track.tagline}`, FIELD.width / 2, y + 94, 17, PALETTE.text, 'center');
-    text(`2 tracks: ${TRACKS.map((t) => t.name).join('  ·  ')} — press T to switch`, FIELD.width / 2, y + 120, 16, PALETTE.muted, 'center');
+    text(GAME_TITLE.toUpperCase(), FIELD.width / 2, y + 54, 44, PALETTE.accent, 'center', 800);
+    text(`${track.name} · 3 laps · 8 cars · ${track.tagline}`, FIELD.width / 2, y + 84, 17, PALETTE.text, 'center');
+    text(`${TRACKS.length} tracks: ${TRACKS.map((t) => t.name).join('  ·  ')} — press T to switch`, FIELD.width / 2, y + 108, 14, PALETTE.muted, 'center');
 
     const lx = x + 44;
-    text('CONTROLS', lx, y + 164, 16, PALETTE.accent, 'left', 800);
+    text('CONTROLS', lx, y + 142, 16, PALETTE.accent, 'left', 800);
     const controls = [
       'W / ↑ accelerate      S / ↓ brake & reverse',
       'A D / ← → steer       Space handbrake drift',
       'Mouse: steer + hold to accelerate',
-      'T switch track · P pause · R restart race',
-      'Boost pads burst · Brake boards mark corners · Draft rivals to pass',
+      'T switch track · C change car · P pause · R restart race',
+      'Boost pads burst · Brake boards · Draft & bump · 3-round championship · Best-lap ghost',
     ];
-    controls.forEach((line, i) => text(line, lx, y + 190 + i * 24, 16, PALETTE.text, 'left'));
+    controls.forEach((line, i) => text(line, lx, y + 166 + i * 21, 15, PALETTE.text, 'left'));
 
-    text('THE FIELD — 8 CARS, 8 HANDLING TRADE-OFFS', lx, y + 306, 16, PALETTE.accent, 'left', 800);
+    drawGarage(x, y + 282, w, garageIndex);
+
+    text('THE FIELD — 8 CARS, 8 HANDLING TRADE-OFFS', lx, y + 432, 16, PALETTE.accent, 'left', 800);
     CARS.forEach((car, i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const cx = lx + col * 360;
-      const cy = y + 332 + row * 26;
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      const cx = lx + col * 172;
+      const cy = y + 456 + row * 22;
       context.fillStyle = car.color;
-      context.fillRect(cx, cy - 11, 18, 12);
-      text(`${car.name} — ${Math.round(car.topSpeed * KMH_PER_UNIT)} km/h`, cx + 26, cy, 15, PALETTE.text, 'left');
+      context.fillRect(cx, cy - 10, 14, 10);
+      text(`${car.short} ${Math.round(car.topSpeed * KMH_PER_UNIT)}`, cx + 20, cy, 13, PALETTE.text, 'left');
     });
 
-    if (best > 0) text(`Best race: ${formatTime(best)}`, FIELD.width / 2, y + h - 58, 16, PALETTE.muted, 'center');
-    text('Press Space, Enter or click to race', FIELD.width / 2, y + h - 26, 20, PALETTE.green, 'center', 800);
+    if (best > 0) text(`Best race: ${formatTime(best)}`, FIELD.width / 2, y + h - 46, 15, PALETTE.muted, 'center');
+    text('Press Space, Enter or click to race', FIELD.width / 2, y + h - 20, 20, PALETTE.green, 'center', 800);
     void state;
   }
 
-  function drawResults(state, best) {
+  function drawResults(state, best, championship) {
     const w = 640;
-    const h = 430;
+    const h = 460;
     const x = (FIELD.width - w) / 2;
     const y = (FIELD.height - h) / 2;
     panel(x, y, w, h);
@@ -581,10 +717,15 @@ export function createRenderer(canvas, track) {
       context.fillStyle = i % 2 === 0 ? '#14161a' : '#f5f5f5';
       context.fillRect(x + i * (w / 32), y + 14, w / 32, 14);
     }
-    text('FINISH', FIELD.width / 2, y + 72, 36, PALETTE.accent, 'center', 800);
+    text('FINISH', FIELD.width / 2, y + 66, 36, PALETTE.accent, 'center', 800);
+    // The championship round this race just scored, so the finish screen
+    // shows a season in progress, not a one-off race.
+    if (championship && championship.round > 0) {
+      text(`CHAMPIONSHIP · ROUND ${championship.round} OF ${CHAMPIONSHIP.rounds}`, FIELD.width / 2, y + 90, 15, PALETTE.muted, 'center', 700);
+    }
     const winner = state.results[0];
     state.results.forEach((car, i) => {
-      const ry = y + 110 + i * 32;
+      const ry = y + 122 + i * 30;
       if (car.isPlayer) {
         context.fillStyle = 'rgba(255,210,63,0.16)';
         context.fillRect(x + 18, ry - 20, w - 36, 28);
@@ -595,8 +736,18 @@ export function createRenderer(canvas, track) {
       text(car.spec.name, x + 106, ry, 18, car.isPlayer ? PALETTE.accent : PALETTE.text, 'left', car.isPlayer ? 800 : 400);
       const t = car.finished ? formatTime(car.finishTime) : `+${Math.max(0, Math.round((winner.progress - car.progress) / 400))}s`;
       text(t, x + w - 40, ry, 18, PALETTE.text, 'right');
+      // Championship points this finish just earned, beside the time.
+      const gained = championship ? (championship.lastAward[driverName(car.spec.name)] ?? 0) : 0;
+      if (gained > 0) text(`+${gained}`, x + w - 130, ry, 18, PALETTE.accent, 'right', 800);
     });
     const player = state.player;
+    // Season standings, leader first (top three fit one readable line).
+    if (championship && championship.round > 0) {
+      const top = championshipStandings(championship).slice(0, 3)
+        .map((row, i) => `${i + 1} ${shortDriverName(row.name)} ${row.points}`)
+        .join(' · ');
+      text(`Championship: ${top}`, FIELD.width / 2, y + h - 86, 16, PALETTE.text, 'center', 700);
+    }
     text(`Your best lap ${formatTime(player.bestLap)} · race ${formatTime(player.finishTime)}`, FIELD.width / 2, y + h - 62, 17, PALETTE.text, 'center');
     if (best > 0) text(`Best race: ${formatTime(best)}`, FIELD.width / 2, y + h - 38, 15, PALETTE.muted, 'center');
     text('Press Space or click to race again', FIELD.width / 2, y + h - 14, 17, PALETTE.green, 'center', 700);
@@ -609,7 +760,7 @@ export function createRenderer(canvas, track) {
   }
 
   /** Paint one frame: the world, then the HUD or a panel for the current screen. */
-  function draw(state, screen, best) {
+  function draw(state, screen, best, championship, garageIndex = 0) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -621,12 +772,12 @@ export function createRenderer(canvas, track) {
     }
     drawWorld(state);
     if (screen === SCREEN_TITLE) {
-      drawTitle(state, best);
+      drawTitle(state, best, garageIndex);
       return;
     }
     drawHud(state);
     if (screen === SCREEN_PAUSED) drawPaused();
-    else if (screen === SCREEN_OVER) drawResults(state, best);
+    else if (screen === SCREEN_OVER) drawResults(state, best, championship);
   }
 
   /** The player car's position in client pixels, for pointer steering. */

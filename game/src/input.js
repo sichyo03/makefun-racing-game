@@ -8,6 +8,7 @@ export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
 export const ACTION_RESTART = 4;
 export const ACTION_TRACK = 8;
+export const ACTION_CAR = 16;
 
 const LEFT = new Set(['ArrowLeft', 'KeyA']);
 const RIGHT = new Set(['ArrowRight', 'KeyD']);
@@ -18,6 +19,7 @@ const CONFIRM = new Set(['Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
 const RESTART = new Set(['KeyR']);
 const TRACK = new Set(['KeyT']);
+const CAR = new Set(['KeyC']);
 
 export function createInput(target) {
   let left = false;
@@ -46,6 +48,8 @@ export function createInput(target) {
       if (!event.repeat) actions |= ACTION_RESTART;
     } else if (TRACK.has(event.code)) {
       if (!event.repeat) actions |= ACTION_TRACK;
+    } else if (CAR.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_CAR;
     } else return;
     event.preventDefault();
   });

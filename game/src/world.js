@@ -1,11 +1,14 @@
 // Race state and rules, with no drawing and no browser in it: the grid, the
-// countdown, laps, positions, the finish, and the particle field (tyre smoke,
-// grass dust, barrier sparks, skid marks). step() advances one fixed step
+// countdown, laps, positions, the finish, car-to-car contact, the best-lap
+// ghost (ghost.js), and the particle field (tyre smoke, grass dust, barrier
+// sparks, skid marks).
+// step() advances one fixed step
 // and returns what happened as bit flags so the caller can react with sound
 // and announcements without the world knowing about either.
-import { BOOST, CARS, COUNTDOWN_SECONDS, PARTICLE_POOL, RACE_LAPS, ROAD_HALF_WIDTH, SKID_POOL, SLIPSTREAM } from './config.js';
+import { BARRIER_OFFSET, BOOST, CARS, COLLISION, COUNTDOWN_SECONDS, PARTICLE_POOL, RACE_LAPS, ROAD_HALF_WIDTH, SKID_POOL, SLIPSTREAM } from './config.js';
 import { createCar, placeOnGrid, stepCar, triggerBoost } from './car.js';
 import { createDriver, driveInput } from './ai.js';
+import { createGhostRecorder, ghostDeltaAt, ghostPoseAt, recordGhostStep, resetGhostRecorder } from './ghost.js';
 
 export const PHASE_COUNTDOWN = 'countdown';
 export const PHASE_RACE = 'race';
@@ -24,8 +27,30 @@ export const PARTICLE_SPARK = 2;
 const GRID_ROW_GAP = 42;
 const GRID_LATERAL = 20;
 
-export function createWorld(random, track) {
-  const cars = CARS.map((spec, i) => createCar(spec, i === 0));
+/** The driver half of a spec name ('Pax · Longtail' → 'Pax'). */
+function driverOf(spec) {
+  return spec.name.split(' · ')[0];
+}
+
+/**
+ * The eight specs on the grid when the player drives CARS[playerCarIndex]:
+ * the chosen spec moves into the player's slot (renamed 'YOU · <car>') and
+ * the rival who had it takes the Kestrel's spec under their own name, so
+ * the field always fields all eight distinct cars and the default choice
+ * (index 0) returns CARS untouched — a seeded race with the default car is
+ * byte-for-byte the race it always was.
+ */
+export function buildGridSpecs(playerCarIndex) {
+  if (!playerCarIndex) return CARS;
+  const chosen = CARS[playerCarIndex];
+  const specs = CARS.slice();
+  specs[0] = { ...chosen, name: `YOU · ${chosen.short}` };
+  specs[playerCarIndex] = { ...CARS[0], name: `${driverOf(chosen)} · ${CARS[0].short}` };
+  return specs;
+}
+
+export function createWorld(random, track, playerCarIndex = 0) {
+  const cars = buildGridSpecs(playerCarIndex).map((spec, i) => createCar(spec, i === 0));
   const drivers = cars.map((car, i) => (i === 0 ? null : createDriver(random)));
   const particles = [];
   for (let i = 0; i < PARTICLE_POOL; i += 1) {
@@ -49,6 +74,10 @@ export function createWorld(random, track) {
     results: [],
     message: '',
     messageTime: 0,
+    // Best-lap ghost (ghost.js): the recorder, and this step's replayed
+    // pose + live delta for the renderer (null until a lap is banked).
+    ghost: createGhostRecorder(),
+    ghostPose: null,
   };
 
   function reset() {
@@ -70,6 +99,10 @@ export function createWorld(random, track) {
     state.results = [];
     state.message = '';
     state.messageTime = 0;
+    // The lap being recorded is forgotten; the best lap (this circuit's
+    // ghost) survives the reset, so a restarted race still races it.
+    resetGhostRecorder(state.ghost);
+    state.ghostPose = null;
   }
 
   function spawnParticle(kind, x, y, vx, vy, life, size) {
@@ -149,6 +182,94 @@ export function createWorld(random, track) {
         return;
       }
     }
+  }
+
+  /** The two collision-circle centres of a car, fore and aft of its middle. */
+  function collisionCircles(car) {
+    const fx = Math.cos(car.heading);
+    const fy = Math.sin(car.heading);
+    return [
+      { x: car.x + fx * COLLISION.offset, y: car.y + fy * COLLISION.offset },
+      { x: car.x - fx * COLLISION.offset, y: car.y - fy * COLLISION.offset },
+    ];
+  }
+
+  /**
+   * Car-to-car contact, after every car has moved: overlapping pairs are
+   * pushed apart along the contact normal and trade their closing speed
+   * with a soft bounce, so the field jostles instead of ghosting through
+   * itself. The deepest circle pair of each car pair is the contact (one
+   * push per pair, in fixed order, so a seed still fixes the race). A
+   * hard hit throws sparks; returns true when the player's car took one,
+   * for the scrape thud. Pushed cars are re-located on the track (and
+   * kept inside the barrier) before laps and places are read.
+   */
+  function resolveCollisions() {
+    let playerHard = false;
+    const moved = new Set();
+    const minDist = COLLISION.radius * 2;
+    for (let i = 0; i < cars.length; i += 1) {
+      for (let j = i + 1; j < cars.length; j += 1) {
+        const a = cars[i];
+        const b = cars[j];
+        let best = null;
+        for (const ca of collisionCircles(a)) {
+          for (const cb of collisionCircles(b)) {
+            const dx = cb.x - ca.x;
+            const dy = cb.y - ca.y;
+            const dist2 = dx * dx + dy * dy;
+            if (dist2 >= minDist * minDist) continue;
+            const dist = Math.sqrt(dist2);
+            const overlap = minDist - dist;
+            if (!best || overlap > best.overlap) {
+              best = { dx, dy, dist, overlap, mx: (ca.x + cb.x) / 2, my: (ca.y + cb.y) / 2 };
+            }
+          }
+        }
+        if (!best) continue;
+        // Coincident centres (never on the grid) separate along A's nose.
+        const nx = best.dist > 0.001 ? best.dx / best.dist : Math.cos(a.heading);
+        const ny = best.dist > 0.001 ? best.dy / best.dist : Math.sin(a.heading);
+        const push = best.overlap / 2;
+        a.x -= nx * push; a.y -= ny * push;
+        b.x += nx * push; b.y += ny * push;
+        moved.add(a); moved.add(b);
+        const closing = -((b.vx - a.vx) * nx + (b.vy - a.vy) * ny);
+        if (closing > 0) {
+          const impulse = (closing * (1 + COLLISION.restitution)) / 2;
+          a.vx -= nx * impulse; a.vy -= ny * impulse;
+          b.vx += nx * impulse; b.vy += ny * impulse;
+          if (closing > COLLISION.sparkSpeed) {
+            for (let k = 0; k < 3; k += 1) {
+              spawnParticle(PARTICLE_SPARK, best.mx, best.my, (random() - 0.5) * 260, (random() - 0.5) * 260, 0.22 + random() * 0.2, 2.5);
+            }
+            if (a.isPlayer || b.isPlayer) playerHard = true;
+          }
+        }
+      }
+    }
+    const wall = ROAD_HALF_WIDTH + BARRIER_OFFSET;
+    for (const car of moved) {
+      let loc = track.locate(car.x, car.y, car.hint);
+      if (Math.abs(loc.lateral) > wall) {
+        const sign = Math.sign(loc.lateral);
+        const wx = -loc.ty * sign;
+        const wy = loc.tx * sign;
+        car.x = loc.cx + wx * wall;
+        car.y = loc.cy + wy * wall;
+        const outward = car.vx * wx + car.vy * wy;
+        if (outward > 0) { car.vx -= wx * outward; car.vy -= wy * outward; }
+        loc = track.locate(car.x, car.y, car.hint);
+      }
+      car.hint = loc.index;
+      car.arc = loc.arc;
+      car.lateral = loc.lateral;
+      const fx = Math.cos(car.heading);
+      const fy = Math.sin(car.heading);
+      car.speed = car.vx * fx + car.vy * fy;
+      car.lateralSpeed = car.vx * -fy + car.vy * fx;
+    }
+    return playerHard;
   }
 
   function stepParticles(dt) {
@@ -245,20 +366,36 @@ export function createWorld(random, track) {
 
     for (let i = 0; i < cars.length; i += 1) {
       const car = cars[i];
-      const input = i === 0 ? playerInput : driveInput(car, drivers[i], track, playerProgress, state.time);
+      const input = i === 0 ? playerInput : driveInput(car, drivers[i], track, playerProgress, state.time, cars);
       const wasScraping = car.scraping;
       checkSlipstream(car);
       stepCar(car, track, input, dt, false);
       checkBoostPads(car);
       if (car.scraping && !wasScraping && i === 0) events |= EVENT_SCRAPE;
       emitEffects(car, dt);
-      const justFinished = updateProgress(car);
+    }
+
+    // Contact is settled once every car has moved, before laps and
+    // places are read from the pushed positions.
+    if (resolveCollisions()) events |= EVENT_SCRAPE;
+
+    for (let i = 0; i < cars.length; i += 1) {
+      const justFinished = updateProgress(cars[i]);
       if (justFinished && i === 0) playerFinishedNow = true;
       else if (justFinished) events |= EVENT_LAP;
     }
 
     const order = updatePlaces();
     state.order = order;
+
+    // Best-lap ghost: record the player's step, then replay the banked
+    // best lap at this lap's elapsed time with its live delta. Pure
+    // bookkeeping on recorded states — no physics, no randomness.
+    recordGhostStep(state.ghost, state.player, state.time, track.length);
+    const pose = ghostPoseAt(state.ghost, state.time);
+    state.ghostPose = pose
+      ? { ...pose, delta: ghostDeltaAt(state.ghost, state.player, state.time, track.length) }
+      : null;
 
     if (state.player.lap > 1 && state.phase === PHASE_RACE && !state.player.finished) {
       // Lap banner handled by the caller via EVENT_LAP on the crossing step.

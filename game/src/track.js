@@ -1,17 +1,20 @@
 // Circuit geometry: closed Catmull-Rom splines through hand-placed control
-// points. Two circuits, and they play differently: Coral Bay is a flowing
+// points. Three circuits, and they play differently: Coral Bay is a flowing
 // coastal lap (shore straight, sweeper, hairpin, S-curves), Dune Ridge is a
 // stop-start desert lap (long back straight, a left-right chicane, a
-// double-apex carousel). Each spline is sampled once into a centreline with
-// arc length, tangent and curvature per sample; cars ask this module where
-// the road is, never the other way round.
+// double-apex carousel), Lantern Pass is a tight night mountain lap
+// (switchbacks and a summit hairpin that punish carrying too much speed).
+// Each spline is sampled once into a centreline with arc length, tangent
+// and curvature per sample; cars ask this module where the road is, never
+// the other way round.
 import { BRAKE_BOARDS, ROAD_HALF_WIDTH } from './config.js';
 
 /**
- * The two circuits. `points` run clockwise from just before the start line;
- * the spline is rotated so arc 0 (the line) sits on the start straight.
- * `corners` name the turns shown on boards and the minimap, by control
- * point. `theme` recolours the ground so the two laps read apart at a glance.
+ * The three circuits. `points` run clockwise from just before the start
+ * line; the spline is rotated so arc 0 (the line) sits on the start
+ * straight. `corners` name the turns shown on boards and the minimap, by
+ * control point. `theme` recolours the ground so the laps read apart at a
+ * glance — coast day, desert day, mountain night.
  */
 export const TRACKS = [
   {
@@ -46,6 +49,22 @@ export const TRACKS = [
       { name: 'T4 Dune Descent', control: 13 },
     ],
     theme: { grass: '#8a9455', grassDark: '#75804a', sand: '#e8d5a8', water: '#c9b183' },
+  },
+  {
+    name: 'Lantern Pass Circuit',
+    tagline: 'switchbacks, summit hairpin & night descent',
+    points: [
+      [500, 1450], [1100, 1480], [1750, 1450], [2200, 1300], [2350, 1050],
+      [2150, 800], [1850, 900], [1650, 650], [1850, 420], [1500, 300],
+      [1150, 420], [900, 280], [650, 450], [800, 700], [550, 900], [400, 1150],
+    ],
+    corners: [
+      { name: 'T1 Lantern Kink', control: 4 },
+      { name: 'T2 Switchback', control: 7 },
+      { name: 'T3 Summit Hairpin', control: 11 },
+      { name: 'T4 Night Descent', control: 14 },
+    ],
+    theme: { grass: '#1d3a2f', grassDark: '#162c23', sand: '#8a7a5c', water: '#1b3a5c' },
   },
 ];
 
@@ -128,7 +147,7 @@ export function buildBrakeBoards(points, length, corners) {
   return boards;
 }
 
-/** Build circuit `index` (0 = Coral Bay, 1 = Dune Ridge) as a sampled centreline. */
+/** Build circuit `index` (0 = Coral Bay, 1 = Dune Ridge, 2 = Lantern Pass) as a sampled centreline. */
 export function createTrack(index = 0) {
   const layout = TRACKS[((index % TRACKS.length) + TRACKS.length) % TRACKS.length];
   const CONTROL_POINTS = layout.points;
