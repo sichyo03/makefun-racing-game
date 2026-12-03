@@ -80,9 +80,9 @@ export function createRenderer(canvas, track) {
     context.fillText(value, x, y);
   }
 
-  function panel(x, y, w, h) {
+  function panel(x, y, w, h, alpha = 0.88) {
     context.fillStyle = PALETTE.panel;
-    context.globalAlpha = 0.88;
+    context.globalAlpha = alpha;
     context.fillRect(x, y, w, h);
     context.globalAlpha = 1;
     context.strokeStyle = PALETTE.panelEdge;
@@ -1000,7 +1000,8 @@ export function createRenderer(canvas, track) {
     const h = 500;
     const x = (FIELD.width - w) / 2;
     const y = (FIELD.height - h) / 2;
-    panel(x, y, w, h);
+    // Opaque: results text must not compete with the PIT board behind it.
+    panel(x, y, w, h, 1);
     // Checkered banner.
     for (let i = 0; i < 32; i += 1) {
       context.fillStyle = i % 2 === 0 ? '#f5f5f5' : '#14161a';
