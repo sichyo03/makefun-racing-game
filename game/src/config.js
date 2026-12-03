@@ -29,18 +29,12 @@ export const KMH_PER_UNIT = 0.55;
 export const CAMERA_WIDTH = 980;
 
 /**
- * Grid camera (render.js drawWorld): while the start lights count down,
- * the camera closes in on the whole grid — `width` world units across
- * the frame instead of CAMERA_WIDTH, centred `backOffset` units behind
- * the player's car (half the grid's depth: four rows 42 apart, front
- * row 46 behind the line) so all eight cars, the checkered line and
- * the lights compose one frame. At the racing zoom the grid is a small
- * cluster in a wide empty straight and the cars shrink to a few pixels
- * in a thumbnail; the close-up makes every silhouette readable before
- * the start. At GO the width eases back to CAMERA_WIDTH over
- * `easeSeconds` of race time, so the field launches out of the
- * close-up into the racing view instead of snapping. Drawing only —
- * no physics, no randomness.
+ * Grid camera (render.js drawWorld): on the countdown the camera
+ * closes in on the whole grid — `width` units across, centred
+ * `backOffset` behind the player (half the grid's depth) — so all
+ * eight cars, the line and the lights compose one readable frame;
+ * at GO it eases back to CAMERA_WIDTH over `easeSeconds`. Drawing
+ * only — no physics, no randomness.
  */
 export const GRID_CAMERA = {
   width: 620,
@@ -181,17 +175,11 @@ export const PARTICLE_POOL = 900;
 export const SKID_POOL = 700;
 
 /**
- * Tyre smoke and grass dust: render.js draws them UNDER the cars
- * (drawSmokeUnderCars) so a drift trail never paints over the pack —
- * silhouettes stay readable in a still frame while the slide still
- * reads. Each puff grows as it fades (`growth` times its spawned size
- * at end of life) at a low peak alpha, so overlapping puffs stay wispy
- * instead of stacking into an opaque blob. Toned twice: the cover
- * drift (40 handbrake steps, two puffs a step) still stacked into a
- * thick white sausage at alpha 0.26 / growth 1.1, so the peak alpha
- * and the end-of-life growth came down again — the trail, the skid
- * marks and the DRIFT! readout carry the slide together. Sparks stay
- * over the cars.
+ * Tyre smoke and grass dust: drawn UNDER the cars
+ * (drawSmokeUnderCars) at low peak alpha, each puff growing as it
+ * fades, so a drift trail stays wispy and silhouettes stay readable
+ * in a still frame. Toned twice from alpha 0.26 / growth 1.1, which
+ * stacked into an opaque blob. Sparks stay over the cars.
  */
 export const SMOKE = {
   alpha: 0.12,
@@ -274,17 +262,11 @@ export const SECTORS = {
 };
 
 /**
- * Tyre wear (tyres.js): every car starts on fresh tyres and wears them
- * down by driving — a little for rolling at speed, more for drifting
- * and running off the road, a lump for each scrape or hard bump — so
- * late-race corners slide sooner and braking early matters more on
- * lap three than lap one. Wear is uniform for the whole field (the
- * same rates for player and rivals), so the field stays close while
- * every car's grip decays toward `gripFloor` of fresh; rival drivers
- * also ease their corner targets by up to `aiBrakeScale` as their
- * tyres go off, braking earlier instead of sliding wide. The HUD
- * shows the player's remaining tyre as a percentage, so the decay
- * reads in a still frame beside the lap counter.
+ * Tyre wear (tyres.js): every car wears its tyres by driving —
+ * rolling, drifting, off-road, scrapes — grip decaying toward
+ * `gripFloor` of fresh, uniform for the whole field so it stays
+ * close; rivals ease corner targets by up to `aiBrakeScale` as
+ * tyres go off. The HUD percentage makes the decay read in a frame.
  */
 export const TYRES = {
   rollingWearPerSecond: 0.002,
@@ -297,16 +279,11 @@ export const TYRES = {
 };
 
 /**
- * Wet weather (weather.js): Lantern Pass, the night mountain lap, is
- * raced in the rain. Wet asphalt keeps `wetGripScale` of dry grip for
- * every car alike, so slides run longer and braking early matters
- * more, and rival drivers ease their corner targets by `aiBrakeScale`
- * on the wet lap instead of sliding wide — the field stays close
- * while the wet circuit plays differently from the three dry ones.
- * The rain itself is drawn from `rainCount` fixed-length streaks
- * falling at `rainFallSpeed` with a `rainSlant`, plus spray behind
- * moving cars, and the HUD carries a WET readout beside the tyre
- * bar, so the weather reads in a still frame, not just in the grip.
+ * Wet weather (weather.js): Lantern Pass is raced in the rain.
+ * Wet asphalt keeps `wetGripScale` of dry grip for every car;
+ * rivals ease corner targets by `aiBrakeScale` on the wet lap.
+ * Rain streaks, spray and the HUD WET readout make it read in a
+ * still frame, not just in the grip.
  */
 export const WEATHER = {
   wetGripScale: 0.9,
@@ -319,15 +296,9 @@ export const WEATHER = {
 
 /**
  * Damage (damage.js): scrapes and hard bumps bend every car alike —
- * a lump for each barrier scrape, a smaller one for each hard bump —
- * so a battered car tops out lower (`topFloor` of stock at full
- * damage) and pulls slower out of corners (`accelFloor`), while a
- * clean driver keeps full pace to the flag. The losses are modest
- * and uniform for the whole field, so the field stays close while
- * braking early and staying off the wall pay twice over: tyres keep
- * their grip and the car keeps its power. The HUD shows the damage
- * beside the tyre bar, so a scrape reads in a still frame, not just
- * in the sparks.
+ * a battered car tops out lower (`topFloor`) and pulls slower
+ * (`accelFloor`), uniform for the field so it stays close while
+ * clean driving keeps full pace. The HUD bar makes it read in a frame.
  */
 export const DAMAGE = {
   scrapeDamage: 0.05,

@@ -633,8 +633,11 @@ export function createRenderer(canvas, track) {
    * the ghost pill when it shows): S1/S2/S3 times for this lap, each
    * completed sector with its delta against the best lap's same
    * sector (green ahead, red behind), the sector being driven with
-   * its live clock. Lap one shows times alone — there is no best
-   * lap to split against yet. Hidden on the grid and over results.
+   * its live clock in accent yellow. Lap one shows times alone —
+   * there is no best lap to split against yet. The live clock
+   * carries no ellipsis: at contact-sheet shrink "2.9…" reads as
+   * truncated placeholder text, so colour alone marks it running.
+   * Hidden on the grid and over results.
    */
   function drawSectorTimes(state, y) {
     const view = state.sectorView;
@@ -651,7 +654,8 @@ export function createRenderer(canvas, track) {
       if (view.times[i] !== null) {
         timeText = view.times[i].toFixed(1);
       } else if (i === view.currentSector) {
-        timeText = `${view.currentElapsed.toFixed(1)}…`;
+        timeText = view.currentElapsed.toFixed(1);
+        timeColor = PALETTE.accent;
       } else {
         timeText = '—';
         timeColor = PALETTE.muted;
