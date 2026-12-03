@@ -6,8 +6,9 @@
 // ?seed=N fixes the grid and the rivals. ?shot=cover|start|race|finish
 // (with &seed=N) stages that scene instead of running the loop, paints it
 // twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, CAR_KEY, CHAMP_KEY, GAME_TITLE, GARAGE, RACE_LAPS, STEP } from './config.js';
+import { BEST_KEY, CAR_KEY, CHAMP_KEY, GAME_TITLE, GARAGE, MEDAL_KEY, RACE_LAPS, STEP } from './config.js';
 import { awardRace, createChampionship } from './championship.js';
+import { awardMedals, createMedalCase, evaluateRaceMedals, medalName } from './medals.js';
 import { createRandom } from './random.js';
 import { TRACKS, createTrack } from './track.js';
 import { createWorld, EVENT_COUNT_TICK, EVENT_FINISH, EVENT_GO, EVENT_SCRAPE, formatTime } from './world.js';
@@ -26,11 +27,11 @@ const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() 
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-// Three circuits: T on the title or results screen rebuilds the world on
-// the next one. The screenshots spread across all three — race on Lantern
-// Pass, finish on Dune Ridge, the rest on Coral Bay — so the sheet shows
-// every track's shape and theme.
-let trackIndex = shot === 'race' ? 2 : shot === 'finish' ? 1 : 0;
+// Four circuits: T on the title or results screen rebuilds the world on
+// the next one. The screenshots spread across all four — start on Rustfall
+// Mesa, race on Lantern Pass, finish on Dune Ridge, cover on Coral Bay —
+// so the sheet shows every track's shape and theme.
+let trackIndex = shot === 'race' ? 2 : shot === 'finish' ? 1 : shot === 'start' ? 3 : 0;
 // Three garage cars: C on the title or results screen rebuilds the world
 // with the next one in the player's slot (world.js swaps the specs, so
 // the grid always fields all eight cars). The start screenshot stages
@@ -115,11 +116,34 @@ function saveChampionship(championship) {
   }
 }
 
+// The medal case outlives any one world like the season does, and is
+// kept between visits the same way. A malformed stored case falls
+// back to a fresh one.
+function readMedals() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(MEDAL_KEY) ?? 'null');
+    if (stored && stored.earned && typeof stored.earned === 'object') {
+      return { earned: stored.earned, lastRace: stored.lastRace ?? [] };
+    }
+  } catch {
+    // Fall through to a fresh case.
+  }
+  return createMedalCase();
+}
+
+function saveMedals(medalCase) {
+  try {
+    window.localStorage.setItem(MEDAL_KEY, JSON.stringify(medalCase));
+  } catch {
+    // Storage can be off: the case then lasts this visit only.
+  }
+}
+
 function runShot(name) {
   const scene = stageShot(name, world, track);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best, scene.championship, garageIndex);
+    renderer.draw(world.state, scene.screen, scene.best, scene.championship, garageIndex, scene.medals);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -133,6 +157,7 @@ function runGame() {
   let screen = SCREEN_TITLE;
   let best = readBest();
   const championship = readChampionship();
+  const medalCase = readMedals();
   let accumulator = 0;
   let last = performance.now();
   let lastLapSeen = 1;
@@ -161,9 +186,14 @@ function runGame() {
     // This finish scores championship points and advances the season.
     awardRace(championship, world.state.results);
     saveChampionship(championship);
+    // And it is judged for medals from the race's recorded feats.
+    const earned = evaluateRaceMedals(world.state.feats, world.state.results, world.state.player);
+    awardMedals(medalCase, earned);
+    saveMedals(medalCase);
     sound.finish();
     sound.engine(0, false);
-    announce(`Finished ${world.state.player.place} of ${world.state.cars.length} in ${formatTime(t)}. Championship round ${championship.round} scored.`);
+    const medalNote = earned.length > 0 ? ` Medals earned: ${earned.map(medalName).join(', ')}.` : '';
+    announce(`Finished ${world.state.player.place} of ${world.state.cars.length} in ${formatTime(t)}. Championship round ${championship.round} scored.${medalNote}`);
   }
 
   function handleActions() {
@@ -228,7 +258,7 @@ function runGame() {
     } else {
       accumulator = 0;
     }
-    renderer.draw(world.state, screen, best, championship, garageIndex);
+    renderer.draw(world.state, screen, best, championship, garageIndex, medalCase);
   }
 
   // Leaving the tab pauses a running race rather than letting it run unseen.

@@ -4,12 +4,13 @@
 [![rank](https://make.fun/badge/best-racing-game-20261202-2000/sichyo03/makefun-racing-game/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 [![reward](https://make.fun/badge/best-racing-game-20261202-2000/sichyo03/makefun-racing-game/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 
-**Sunset Apex GP** — an original top-down circuit racer on three circuits
+**Sunset Apex GP** — an original top-down circuit racer on four circuits
 that play differently: Coral Bay Circuit (shore straight, Shore Sweeper,
 Lighthouse Hairpin, Coral Esses, Palm Descent), Dune Ridge Circuit
-(Ridge Kink, Switchback Chicane, Carousel, Dune Descent) and Lantern Pass
-Circuit (Lantern Kink, Switchback, Summit Hairpin, Night Descent) — press
-T on the title screen to switch. Three laps against seven rivals, each with its own
+(Ridge Kink, Switchback Chicane, Carousel, Dune Descent), Lantern Pass
+Circuit (Lantern Kink, Switchback, Summit Hairpin, Night Descent) and
+Rustfall Mesa Circuit (Canyon Gate, Mesa Hairpin, Gully Esses, Sunset
+Descent) — press T on the title screen to switch. Three laps against seven rivals, each with its own
 silhouette and handling trade-off. Press C on the title screen to pick your
 car from the three-car garage — the balanced Kestrel GT, the grippy Dune Bug
 or the flat-out Longtail — each drawn with its speed, acceleration and grip
@@ -25,6 +26,14 @@ ghost car replays it beside you with a live delta on the HUD, green
 while you are ahead of best-lap pace. Every finish scores points in a
 three-round championship across the circuits — the finish screen shows
 the round, the points each driver earned and the season standings.
+Nine medals reward per-race feats — a podium finish, a clean race with
+no scrape, six pads taken, eight seconds in a rival's wake, five
+seconds sideways, the fastest lap, a comeback from the back, a photo
+finish — and the finish screen names the ones each race earned.
+Every lap is timed in three sectors — pale gates at a third and
+two-thirds of the lap, S2/S3 boards trackside, ticks on the minimap —
+and the HUD splits each completed sector against your best lap's same
+sector, green while you are ahead, so a lap is three races to win.
 Countdown start
 lights, lap counter, position, race clock,
 speedometer and minimap.

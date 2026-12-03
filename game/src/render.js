@@ -7,6 +7,7 @@
 // speed streaks make speed and drifting readable in a still frame.
 import { CAMERA_WIDTH, CARS, CHAMPIONSHIP, FIELD, FONT, GAME_TITLE, GARAGE, GHOST, KMH_PER_UNIT, PALETTE, RACE_LAPS, ROAD_HALF_WIDTH, SMOKE, STATUS_LABEL } from './config.js';
 import { championshipStandings, driverName, shortDriverName } from './championship.js';
+import { MEDAL_DEFS, medalName, medalsCollected } from './medals.js';
 import { SAMPLES_PER_SEGMENT, TRACKS } from './track.js';
 import { PARTICLE_DUST, PARTICLE_SMOKE, PARTICLE_SPARK, PHASE_COUNTDOWN, formatTime } from './world.js';
 import { createRandom } from './random.js';
@@ -199,6 +200,34 @@ export function createRenderer(canvas, track) {
       }
       context.restore();
     }
+
+    // Sector gates: a pale line across the road at a third and
+    // two-thirds of the lap (track.sectorArcs), with an S2/S3 board
+    // trackside naming the sector that starts there — the lap's three
+    // timed parts (sectors.js) read in the world, not just on the HUD.
+    track.sectorArcs.forEach((arc, i) => {
+      const p = track.atArc(arc);
+      const rx = -p.ty; const ry = p.tx;
+      context.strokeStyle = 'rgba(150,220,255,0.85)';
+      context.lineWidth = 5;
+      context.beginPath();
+      context.moveTo(p.x - rx * ROAD_HALF_WIDTH, p.y - ry * ROAD_HALF_WIDTH);
+      context.lineTo(p.x + rx * ROAD_HALF_WIDTH, p.y + ry * ROAD_HALF_WIDTH);
+      context.stroke();
+      const bx = p.x + -p.ty * (ROAD_HALF_WIDTH + 44);
+      const by = p.y + p.tx * (ROAD_HALF_WIDTH + 44);
+      context.fillStyle = PALETTE.panel;
+      context.fillRect(bx - 24, by - 15, 48, 30);
+      context.strokeStyle = PALETTE.panelEdge;
+      context.lineWidth = 2;
+      context.strokeRect(bx - 24, by - 15, 48, 30);
+      context.font = `800 17px ${FONT}`;
+      context.fillStyle = '#96dcff';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(`S${i + 2}`, bx, by + 1);
+      context.textBaseline = 'alphabetic';
+    });
 
     // Brake boards: 100/50 distance boards on the outside of corners slow
     // enough to need real braking (track.js boards only those), so the
@@ -481,6 +510,13 @@ export function createRenderer(canvas, track) {
     // Start tick.
     context.fillStyle = PALETTE.text;
     context.fillRect(mx(startPoint.x) - 2, my(startPoint.y) - 2, 4, 4);
+    // Sector ticks: the lap's third and two-thirds gates, pale like
+    // their lines on the road, so the minimap shows the timed parts.
+    context.fillStyle = '#96dcff';
+    for (const arc of track.sectorArcs) {
+      const p = track.atArc(arc);
+      context.fillRect(mx(p.x) - 2, my(p.y) - 2, 4, 4);
+    }
     for (const car of state.cars) {
       context.fillStyle = car.spec.color;
       context.beginPath();
@@ -522,6 +558,50 @@ export function createRenderer(canvas, track) {
     context.textBaseline = 'alphabetic';
   }
 
+  /**
+   * Sector splits in their own pill under the lap panel (and under
+   * the ghost pill when it shows): S1/S2/S3 times for this lap, each
+   * completed sector with its delta against the best lap's same
+   * sector (green ahead, red behind), the sector being driven with
+   * its live clock. Lap one shows times alone — there is no best
+   * lap to split against yet. Hidden on the grid and over results.
+   */
+  function drawSectorTimes(state, y) {
+    const view = state.sectorView;
+    if (!view || state.player.finished) return;
+    panel(16, y, 300, 32);
+    let x = 32;
+    const baseline = y + 22;
+    for (let i = 0; i < 3; i += 1) {
+      const label = `S${i + 1} `;
+      text(label, x, baseline, 15, '#96dcff', 'left', 800);
+      x += context.measureText(label).width;
+      let timeText;
+      let timeColor = PALETTE.text;
+      if (view.times[i] !== null) {
+        timeText = view.times[i].toFixed(1);
+      } else if (i === view.currentSector) {
+        timeText = `${view.currentElapsed.toFixed(1)}…`;
+      } else {
+        timeText = '—';
+        timeColor = PALETTE.muted;
+      }
+      text(timeText, x, baseline, 15, timeColor, 'left', 800);
+      x += context.measureText(timeText).width;
+      const delta = view.deltas[i];
+      if (delta !== null && delta !== undefined) {
+        const sign = delta <= 0 ? '−' : '+';
+        const deltaText = ` ${sign}${Math.abs(delta).toFixed(2)}`;
+        text(deltaText, x, baseline, 14, delta <= 0 ? PALETTE.green : PALETTE.red, 'left', 800);
+        x += context.measureText(deltaText).width;
+      }
+      if (i < 2) {
+        text(' · ', x, baseline, 15, PALETTE.muted, 'left', 700);
+        x += context.measureText(' · ').width;
+      }
+    }
+  }
+
   function drawHud(state) {
     const player = state.player;
     const lapShown = Math.min(RACE_LAPS, player.lap);
@@ -540,12 +620,17 @@ export function createRenderer(canvas, track) {
     // while ahead of best-lap pace (ghost behind you), red while behind
     // it. Only once a lap is banked, and never over the results screen.
     const ghostDelta = state.ghostPose ? state.ghostPose.delta : null;
-    if (ghostDelta !== null && ghostDelta !== undefined && !player.finished) {
+    const ghostShown = ghostDelta !== null && ghostDelta !== undefined && !player.finished;
+    if (ghostShown) {
       panel(16, 142, 300, 32);
       const sign = ghostDelta <= 0 ? '−' : '+';
       text(`Δ GHOST ${sign}${Math.abs(ghostDelta).toFixed(2)}s`, 32, 164, 17, ghostDelta <= 0 ? PALETTE.green : PALETTE.red, 'left', 800);
       text('vs best lap', 300, 164, 13, PALETTE.muted, 'right');
     }
+
+    // Sector splits under the ghost pill (or the lap panel on lap
+    // one, before any best lap exists to split against).
+    drawSectorTimes(state, ghostShown ? 182 : 142);
 
     drawMinimap(state, FIELD.width - 236, 16, 220, 158);
 
@@ -673,7 +758,7 @@ export function createRenderer(canvas, track) {
     panel(x, y, w, h);
     text(GAME_TITLE.toUpperCase(), FIELD.width / 2, y + 54, 44, PALETTE.accent, 'center', 800);
     text(`${track.name} · 3 laps · 8 cars · ${track.tagline}`, FIELD.width / 2, y + 84, 17, PALETTE.text, 'center');
-    text(`${TRACKS.length} tracks: ${TRACKS.map((t) => t.name).join('  ·  ')} — press T to switch`, FIELD.width / 2, y + 108, 14, PALETTE.muted, 'center');
+    text(`${TRACKS.length} tracks: ${TRACKS.map((t) => t.name.replace(' Circuit', '')).join('  ·  ')} — press T to switch`, FIELD.width / 2, y + 108, 14, PALETTE.muted, 'center');
 
     const lx = x + 44;
     text('CONTROLS', lx, y + 142, 16, PALETTE.accent, 'left', 800);
@@ -682,7 +767,7 @@ export function createRenderer(canvas, track) {
       'A D / ← → steer       Space handbrake drift',
       'Mouse: steer + hold to accelerate',
       'T switch track · C change car · P pause · R restart race',
-      'Boost pads burst · Brake boards · Draft & bump · 3-round championship · Best-lap ghost',
+      'Pads · Brake boards · Draft & bump · Championship · Ghost · 9 medals · 3 sectors',
     ];
     controls.forEach((line, i) => text(line, lx, y + 166 + i * 21, 15, PALETTE.text, 'left'));
 
@@ -704,9 +789,9 @@ export function createRenderer(canvas, track) {
     void state;
   }
 
-  function drawResults(state, best, championship) {
+  function drawResults(state, best, championship, medalCase) {
     const w = 640;
-    const h = 460;
+    const h = 500;
     const x = (FIELD.width - w) / 2;
     const y = (FIELD.height - h) / 2;
     panel(x, y, w, h);
@@ -746,7 +831,19 @@ export function createRenderer(canvas, track) {
       const top = championshipStandings(championship).slice(0, 3)
         .map((row, i) => `${i + 1} ${shortDriverName(row.name)} ${row.points}`)
         .join(' · ');
-      text(`Championship: ${top}`, FIELD.width / 2, y + h - 86, 16, PALETTE.text, 'center', 700);
+      text(`Championship: ${top}`, FIELD.width / 2, y + h - 110, 16, PALETTE.text, 'center', 700);
+    }
+    // Medals this race earned, with the case count — goals beyond the
+    // single result, judged from the race's recorded feats (medals.js).
+    // Long lists shorten to the first names plus a count so the line
+    // never overflows the panel.
+    if (medalCase) {
+      const names = medalCase.lastRace.map(medalName);
+      const shown = names.length > 4 ? [...names.slice(0, 4), `+${names.length - 4} more`] : names;
+      const line = names.length > 0
+        ? `Medals: ${shown.join(' · ')} (${medalsCollected(medalCase)}/${MEDAL_DEFS.length})`
+        : `No medals this race (${medalsCollected(medalCase)}/${MEDAL_DEFS.length} collected)`;
+      text(line, FIELD.width / 2, y + h - 86, 15, PALETTE.accent, 'center', 700);
     }
     text(`Your best lap ${formatTime(player.bestLap)} · race ${formatTime(player.finishTime)}`, FIELD.width / 2, y + h - 62, 17, PALETTE.text, 'center');
     if (best > 0) text(`Best race: ${formatTime(best)}`, FIELD.width / 2, y + h - 38, 15, PALETTE.muted, 'center');
@@ -760,7 +857,7 @@ export function createRenderer(canvas, track) {
   }
 
   /** Paint one frame: the world, then the HUD or a panel for the current screen. */
-  function draw(state, screen, best, championship, garageIndex = 0) {
+  function draw(state, screen, best, championship, garageIndex = 0, medalCase = null) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -777,7 +874,7 @@ export function createRenderer(canvas, track) {
     }
     drawHud(state);
     if (screen === SCREEN_PAUSED) drawPaused();
-    else if (screen === SCREEN_OVER) drawResults(state, best, championship);
+    else if (screen === SCREEN_OVER) drawResults(state, best, championship, medalCase);
   }
 
   /** The player car's position in client pixels, for pointer steering. */

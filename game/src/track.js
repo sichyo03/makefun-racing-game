@@ -1,20 +1,21 @@
 // Circuit geometry: closed Catmull-Rom splines through hand-placed control
-// points. Three circuits, and they play differently: Coral Bay is a flowing
+// points. Four circuits, and they play differently: Coral Bay is a flowing
 // coastal lap (shore straight, sweeper, hairpin, S-curves), Dune Ridge is a
 // stop-start desert lap (long back straight, a left-right chicane, a
 // double-apex carousel), Lantern Pass is a tight night mountain lap
-// (switchbacks and a summit hairpin that punish carrying too much speed).
-// Each spline is sampled once into a centreline with arc length, tangent
-// and curvature per sample; cars ask this module where the road is, never
-// the other way round.
+// (switchbacks and a summit hairpin that punish carrying too much speed),
+// Rustfall Mesa is a dusk canyon lap (a long mesa straight into a canyon
+// hairpin, then gully esses and a sweeping descent). Each spline is sampled
+// once into a centreline with arc length, tangent and curvature per sample;
+// cars ask this module where the road is, never the other way round.
 import { BRAKE_BOARDS, ROAD_HALF_WIDTH } from './config.js';
 
 /**
- * The three circuits. `points` run clockwise from just before the start
+ * The four circuits. `points` run clockwise from just before the start
  * line; the spline is rotated so arc 0 (the line) sits on the start
  * straight. `corners` name the turns shown on boards and the minimap, by
  * control point. `theme` recolours the ground so the laps read apart at a
- * glance — coast day, desert day, mountain night.
+ * glance — coast day, desert day, mountain night, canyon dusk.
  */
 export const TRACKS = [
   {
@@ -65,6 +66,22 @@ export const TRACKS = [
       { name: 'T4 Night Descent', control: 14 },
     ],
     theme: { grass: '#1d3a2f', grassDark: '#162c23', sand: '#8a7a5c', water: '#1b3a5c' },
+  },
+  {
+    name: 'Rustfall Mesa Circuit',
+    tagline: 'canyon hairpin, gully esses & mesa straight',
+    points: [
+      [500, 1420], [1150, 1450], [1800, 1430], [2250, 1280], [2450, 980],
+      [2300, 680], [1950, 600], [1750, 380], [1950, 220], [1500, 260],
+      [1150, 420], [850, 300], [600, 480], [700, 780], [450, 1050], [380, 1250],
+    ],
+    corners: [
+      { name: 'T1 Canyon Gate', control: 3 },
+      { name: 'T2 Mesa Hairpin', control: 7 },
+      { name: 'T3 Gully Esses', control: 10 },
+      { name: 'T4 Sunset Descent', control: 13 },
+    ],
+    theme: { grass: '#7a4a3a', grassDark: '#633a2e', sand: '#e0b48a', water: '#4a3a6b' },
   },
 ];
 
@@ -147,7 +164,7 @@ export function buildBrakeBoards(points, length, corners) {
   return boards;
 }
 
-/** Build circuit `index` (0 = Coral Bay, 1 = Dune Ridge, 2 = Lantern Pass) as a sampled centreline. */
+/** Build circuit `index` (0 = Coral Bay, 1 = Dune Ridge, 2 = Lantern Pass, 3 = Rustfall Mesa) as a sampled centreline. */
 export function createTrack(index = 0) {
   const layout = TRACKS[((index % TRACKS.length) + TRACKS.length) % TRACKS.length];
   const CONTROL_POINTS = layout.points;
@@ -311,8 +328,13 @@ export function createTrack(index = 0) {
   // buildBrakeBoards): computed once here so the renderer only draws them.
   const brakeBoards = buildBrakeBoards(points, length, layout.corners);
 
+  // Sector gates at a third and two-thirds of the lap (sectors.js times
+  // the lap in three equal parts): computed once here so the renderer
+  // only draws the gates and the minimap ticks.
+  const sectorArcs = [length / 3, (length * 2) / 3];
+
   return {
-    points, count, length, spacing, locate, atArc, maxCurveAhead, bounds, boostPads, brakeBoards,
+    points, count, length, spacing, locate, atArc, maxCurveAhead, bounds, boostPads, brakeBoards, sectorArcs,
     halfWidth: ROAD_HALF_WIDTH,
     name: layout.name, tagline: layout.tagline, corners: layout.corners, theme: layout.theme,
   };

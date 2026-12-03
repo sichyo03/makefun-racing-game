@@ -1,7 +1,7 @@
 // Race state and rules, with no drawing and no browser in it: the grid, the
 // countdown, laps, positions, the finish, car-to-car contact, the best-lap
-// ghost (ghost.js), and the particle field (tyre smoke, grass dust, barrier
-// sparks, skid marks).
+// ghost (ghost.js), sector timing (sectors.js), and the particle field
+// (tyre smoke, grass dust, barrier sparks, skid marks).
 // step() advances one fixed step
 // and returns what happened as bit flags so the caller can react with sound
 // and announcements without the world knowing about either.
@@ -9,6 +9,7 @@ import { BARRIER_OFFSET, BOOST, CARS, COLLISION, COUNTDOWN_SECONDS, PARTICLE_POO
 import { createCar, placeOnGrid, stepCar, triggerBoost } from './car.js';
 import { createDriver, driveInput } from './ai.js';
 import { createGhostRecorder, ghostDeltaAt, ghostPoseAt, recordGhostStep, resetGhostRecorder } from './ghost.js';
+import { createSectorTracker, recordSectorStep, resetSectorTracker, sectorViewAt } from './sectors.js';
 
 export const PHASE_COUNTDOWN = 'countdown';
 export const PHASE_RACE = 'race';
@@ -78,6 +79,16 @@ export function createWorld(random, track, playerCarIndex = 0) {
     // pose + live delta for the renderer (null until a lap is banked).
     ghost: createGhostRecorder(),
     ghostPose: null,
+    // Sector timing (sectors.js): the tracker, and this step's sector
+    // view for the renderer (null until the line is first crossed).
+    sectors: createSectorTracker(),
+    sectorView: null,
+    // Medal feats (medals.js judges them at the finish): the player's
+    // pad hits, draft steps, drift steps, scrapes (barrier grazes and
+    // hard bumps) and worst place held this race. Counted from flags
+    // the physics already sets — read-only, no randomness, so a seed
+    // still fixes every race exactly as before.
+    feats: { padHits: 0, slipSteps: 0, driftSteps: 0, scrapes: 0, worstPlace: 1 },
   };
 
   function reset() {
@@ -103,6 +114,9 @@ export function createWorld(random, track, playerCarIndex = 0) {
     // ghost) survives the reset, so a restarted race still races it.
     resetGhostRecorder(state.ghost);
     state.ghostPose = null;
+    resetSectorTracker(state.sectors);
+    state.sectorView = null;
+    state.feats = { padHits: 0, slipSteps: 0, driftSteps: 0, scrapes: 0, worstPlace: 1 };
   }
 
   function spawnParticle(kind, x, y, vx, vy, life, size) {
@@ -179,6 +193,7 @@ export function createWorld(random, track, playerCarIndex = 0) {
       if (dArc < -track.length / 2) dArc += track.length;
       if (Math.abs(dArc) < BOOST.padArcHalf && Math.abs(car.lateral - pad.lateral) < BOOST.padLatHalf) {
         triggerBoost(car);
+        if (car.isPlayer) state.feats.padHits += 1;
         return;
       }
     }
@@ -331,6 +346,7 @@ export function createWorld(random, track, playerCarIndex = 0) {
       return b.progress - a.progress;
     });
     order.forEach((car, i) => { car.place = i + 1; });
+    if (state.player.place > state.feats.worstPlace) state.feats.worstPlace = state.player.place;
     return order;
   }
 
@@ -371,13 +387,23 @@ export function createWorld(random, track, playerCarIndex = 0) {
       checkSlipstream(car);
       stepCar(car, track, input, dt, false);
       checkBoostPads(car);
-      if (car.scraping && !wasScraping && i === 0) events |= EVENT_SCRAPE;
+      if (car.scraping && !wasScraping && i === 0) {
+        events |= EVENT_SCRAPE;
+        state.feats.scrapes += 1;
+      }
+      if (i === 0) {
+        if (car.slipping) state.feats.slipSteps += 1;
+        if (car.drifting) state.feats.driftSteps += 1;
+      }
       emitEffects(car, dt);
     }
 
     // Contact is settled once every car has moved, before laps and
     // places are read from the pushed positions.
-    if (resolveCollisions()) events |= EVENT_SCRAPE;
+    if (resolveCollisions()) {
+      events |= EVENT_SCRAPE;
+      state.feats.scrapes += 1;
+    }
 
     for (let i = 0; i < cars.length; i += 1) {
       const justFinished = updateProgress(cars[i]);
@@ -396,6 +422,12 @@ export function createWorld(random, track, playerCarIndex = 0) {
     state.ghostPose = pose
       ? { ...pose, delta: ghostDeltaAt(state.ghost, state.player, state.time, track.length) }
       : null;
+
+    // Sector timing: time the player's step against the lap's gates,
+    // then split it against the banked best lap for the HUD. Pure
+    // bookkeeping on recorded progress — no physics, no randomness.
+    recordSectorStep(state.sectors, state.player, state.time, track.length);
+    state.sectorView = sectorViewAt(state.sectors, state.ghost.best, state.time, track.length);
 
     if (state.player.lap > 1 && state.phase === PHASE_RACE && !state.player.finished) {
       // Lap banner handled by the caller via EVENT_LAP on the crossing step.

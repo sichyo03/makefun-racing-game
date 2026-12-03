@@ -3,12 +3,14 @@
 // same controller the rivals use, so the frame is what a real race looks
 // like and the same seed always gives the same frame. The cover scene ends
 // mid-drift at the hairpin: handbrake on, smoke up, skid marks down. The
-// race scene ends in a slipstream with the pack in frame (rivalsInFrame),
-// so the sheet shows the field staying close, not one car alone. The
-// finish scene plays three full races into the championship, so its
-// frame carries round, points and standings.
+// race scene ends in a slipstream with the pack in frame (rivalsInFrame)
+// past the first sector gate, so the sheet shows the field staying close
+// and the sector splits live, not one car alone. The
+// finish scene plays three full races into the championship and the
+// medal case, so its frame carries round, points, standings and medals.
 import { CAMERA_WIDTH, FIELD, STEP } from './config.js';
 import { awardRace, createChampionship } from './championship.js';
+import { awardMedals, createMedalCase, evaluateRaceMedals } from './medals.js';
 import { createAutopilot, driveInput } from './ai.js';
 import { PHASE_FINISHED } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY } from './render.js';
@@ -93,7 +95,8 @@ export function stageShot(name, world, track) {
     const scanCap = track.length * 2.6;
     const packed = runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED
       || s.player.progress >= scanCap
-      || (s.player.lap >= 2 && s.player.slipping && rivalsInFrame(s) >= 3));
+      || (s.player.lap >= 2 && s.player.slipping && rivalsInFrame(s) >= 3
+        && s.sectorView && s.sectorView.times[0] !== null));
     const inPack = packed && world.state.phase !== PHASE_FINISHED
       && world.state.player.progress < scanCap;
     if (!inPack) {
@@ -111,21 +114,26 @@ export function stageShot(name, world, track) {
 
   if (name === 'finish') {
     // Three full races under the real rules, each scored into the
-    // championship, so the finish frame shows a completed season —
-    // round 3 of 3, points earned beside every time, the final
-    // standings below — not a one-off result. The reset between races
-    // re-rolls the rivals from the same seed stream, so each round
-    // differs from the last exactly as real repeat races would.
+    // championship and judged for medals, so the finish frame shows a
+    // completed season — round 3 of 3, points earned beside every
+    // time, the final standings and the medals this race earned below
+    // — not a one-off result. The reset between races re-rolls the
+    // rivals from the same seed stream, so each round differs from
+    // the last exactly as real repeat races would.
     const championship = createChampionship();
+    const medalCase = createMedalCase();
     runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);
     awardRace(championship, world.state.results);
+    awardMedals(medalCase, evaluateRaceMedals(world.state.feats, world.state.results, world.state.player));
     world.reset();
     runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);
     awardRace(championship, world.state.results);
+    awardMedals(medalCase, evaluateRaceMedals(world.state.feats, world.state.results, world.state.player));
     world.reset();
     runAutopilot(world, track, MAX_STEPS, (s) => s.phase === PHASE_FINISHED);
     awardRace(championship, world.state.results);
-    return { screen: SCREEN_OVER, best: world.state.player.finishTime, championship };
+    awardMedals(medalCase, evaluateRaceMedals(world.state.feats, world.state.results, world.state.player));
+    return { screen: SCREEN_OVER, best: world.state.player.finishTime, championship, medals: medalCase };
   }
 
   // cover (default): first-lap run to the Lighthouse Hairpin, then a drift.

@@ -1,4 +1,4 @@
-// The championship: a three-round cup across the three circuits. Every
+// The championship: a three-round cup across the circuits. Every
 // finished race awards points by finishing position (CHAMPIONSHIP.points
 // in config.js) and the season table carries across races and track
 // switches, so a single race is never the whole story — finishing fourth

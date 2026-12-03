@@ -10,7 +10,7 @@ export const FIELD = { width: 1280, height: 720 };
 export const STEP = 1 / 60;
 
 export const GAME_TITLE = 'Sunset Apex GP';
-// Circuit names, shapes and themes live in track.js (TRACKS): three circuits.
+// Circuit names, shapes and themes live in track.js (TRACKS): four circuits.
 
 /** A race is this many laps of the circuit; the finish line ends it. */
 export const RACE_LAPS = 3;
@@ -149,12 +149,17 @@ export const SKID_POOL = 700;
  * silhouettes stay readable in a still frame while the slide still
  * reads. Each puff grows as it fades (`growth` times its spawned size
  * at end of life) at a low peak alpha, so overlapping puffs stay wispy
- * instead of stacking into an opaque blob. Sparks stay over the cars.
+ * instead of stacking into an opaque blob. Toned twice: the cover
+ * drift (40 handbrake steps, two puffs a step) still stacked into a
+ * thick white sausage at alpha 0.26 / growth 1.1, so the peak alpha
+ * and the end-of-life growth came down again — the trail, the skid
+ * marks and the DRIFT! readout carry the slide together. Sparks stay
+ * over the cars.
  */
 export const SMOKE = {
-  alpha: 0.26,
-  dustAlpha: 0.24,
-  growth: 1.1,
+  alpha: 0.12,
+  dustAlpha: 0.14,
+  growth: 0.45,
 };
 
 /**
@@ -196,7 +201,7 @@ export const PALETTE = {
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /**
- * The championship: a three-round cup, one round per circuit in spirit
+ * The championship: a three-round cup across the circuits
  * (any finished race counts, so the season survives track switches).
  * Points by finishing position, winner first; championship.js keeps
  * the table and render.js shows it on the finish screen, so depth is
@@ -220,6 +225,17 @@ export const GHOST = {
   trim: '#5b7d94',
 };
 
+/**
+ * Sectors: each lap is timed in three equal parts (sectors.js), with
+ * gates at a third and two-thirds of the lap (track.js sectorArcs).
+ * Completed sectors show their time and delta against the best lap's
+ * same sector on the HUD, so a lap is three races to win, not one —
+ * depth you can read in a still frame beside the ghost delta.
+ */
+export const SECTORS = {
+  count: 3,
+};
+
 /** Where the best total time is kept between visits (this browser only). */
 export const BEST_KEY = 'sunset-apex-gp.best';
 
@@ -228,3 +244,22 @@ export const CHAMP_KEY = 'sunset-apex-gp.championship';
 
 /** Where the player's garage choice (an index into GARAGE) is kept between visits. */
 export const CAR_KEY = 'sunset-apex-gp.car';
+
+/**
+ * Medals: nine per-race feats (medals.js holds the names and the
+ * judging), each rewarding a behaviour the racing already asks for —
+ * pads taken, draft held, tail out, a clean race with no scrape.
+ * Thresholds in the units world.js counts: pad hits per race, draft
+ * and drift seconds per race, places regained from the worst place
+ * held, and the closest rival's finish gap for a photo finish.
+ */
+export const MEDALS = {
+  padHits: 6,
+  slipSeconds: 8,
+  driftSeconds: 5,
+  comebackPlaces: 4,
+  photoFinishSeconds: 2,
+};
+
+/** Where the medal case is kept between visits (this browser only). */
+export const MEDAL_KEY = 'sunset-apex-gp.medals';
