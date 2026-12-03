@@ -2,8 +2,9 @@
 // points. Four circuits, and they play differently: Coral Bay is a flowing
 // coastal lap (shore straight, sweeper, hairpin, S-curves), Dune Ridge is a
 // stop-start desert lap (long back straight, a left-right chicane, a
-// double-apex carousel), Lantern Pass is a tight night mountain lap
-// (switchbacks and a summit hairpin that punish carrying too much speed),
+// double-apex carousel), Lantern Pass is a tight night mountain lap in
+// the rain (switchbacks and a summit hairpin that punish carrying too
+// much speed, on wet asphalt that gives every car less grip — weather.js),
 // Rustfall Mesa is a dusk canyon lap (a long mesa straight into a canyon
 // hairpin, then gully esses and a sweeping descent). Each spline is sampled
 // once into a centreline with arc length, tangent and curvature per sample;
@@ -15,7 +16,9 @@ import { BRAKE_BOARDS, ROAD_HALF_WIDTH } from './config.js';
  * line; the spline is rotated so arc 0 (the line) sits on the start
  * straight. `corners` name the turns shown on boards and the minimap, by
  * control point. `theme` recolours the ground so the laps read apart at a
- * glance — coast day, desert day, mountain night, canyon dusk.
+ * glance — coast day, desert day, mountain night, canyon dusk. Lantern
+ * Pass alone carries `wet: true`: it is raced in the rain (weather.js),
+ * so its asphalt gives every car less grip than the three dry laps.
  */
 export const TRACKS = [
   {
@@ -53,7 +56,8 @@ export const TRACKS = [
   },
   {
     name: 'Lantern Pass Circuit',
-    tagline: 'switchbacks, summit hairpin & night descent',
+    tagline: 'switchbacks, summit hairpin & night rain',
+    wet: true,
     points: [
       [500, 1450], [1100, 1480], [1750, 1450], [2200, 1300], [2350, 1050],
       [2150, 800], [1850, 900], [1650, 650], [1850, 420], [1500, 300],
@@ -337,5 +341,6 @@ export function createTrack(index = 0) {
     points, count, length, spacing, locate, atArc, maxCurveAhead, bounds, boostPads, brakeBoards, sectorArcs,
     halfWidth: ROAD_HALF_WIDTH,
     name: layout.name, tagline: layout.tagline, corners: layout.corners, theme: layout.theme,
+    wet: Boolean(layout.wet),
   };
 }

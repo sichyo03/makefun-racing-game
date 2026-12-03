@@ -6,13 +6,14 @@
 // ?seed=N fixes the grid and the rivals. ?shot=cover|start|race|finish
 // (with &seed=N) stages that scene instead of running the loop, paints it
 // twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, CAR_KEY, CHAMP_KEY, GAME_TITLE, GARAGE, MEDAL_KEY, RACE_LAPS, STEP } from './config.js';
+import { BEST_KEY, CAR_KEY, CHAMP_KEY, GAME_TITLE, GARAGE, MEDAL_KEY, RACE_LAPS, STEP, TUNE_KEY, TUNES } from './config.js';
 import { awardRace, createChampionship } from './championship.js';
 import { awardMedals, createMedalCase, evaluateRaceMedals, medalName } from './medals.js';
 import { createRandom } from './random.js';
 import { TRACKS, createTrack } from './track.js';
 import { createWorld, EVENT_COUNT_TICK, EVENT_FINISH, EVENT_GO, EVENT_SCRAPE, formatTime } from './world.js';
-import { ACTION_CAR, ACTION_CONFIRM, ACTION_PAUSE, ACTION_RESTART, ACTION_TRACK, createInput } from './input.js';
+import { ACTION_CAR, ACTION_CONFIRM, ACTION_PAUSE, ACTION_RESTART, ACTION_TRACK, ACTION_TUNE, createInput } from './input.js';
+import { tuneName } from './tunes.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { createSound } from './sound.js';
 import { stageShot } from './shots.js';
@@ -39,21 +40,34 @@ let trackIndex = shot === 'race' ? 2 : shot === 'finish' ? 1 : shot === 'start' 
 // the chosen car on the grid with no physics change — and every other
 // shot keeps the default Kestrel, exactly as before.
 let garageIndex = shot === 'start' ? GARAGE.length - 1 : shot ? 0 : readCarChoice();
+// Four tunes: V on the title or results screen rebuilds the world with
+// the next refit on the player's car (tunes.js scales its spec alone;
+// Balanced is stock). The start screenshot stages Top-End beside the
+// Longtail — the countdown holds every car still, so the frame shows
+// the chosen setup on the grid with no physics change — and every
+// other shot keeps Balanced, exactly as before.
+let tuneIndex = shot === 'start' ? 1 : shot ? 0 : readTuneChoice();
 let track = createTrack(trackIndex);
-let world = createWorld(createRandom(seed), track, GARAGE[garageIndex]);
+let world = createWorld(createRandom(seed), track, GARAGE[garageIndex], tuneIndex);
 let renderer = createRenderer(canvas, track);
 
 function switchTrack() {
   trackIndex = (trackIndex + 1) % TRACKS.length;
   track = createTrack(trackIndex);
-  world = createWorld(createRandom(seed), track, GARAGE[garageIndex]);
+  world = createWorld(createRandom(seed), track, GARAGE[garageIndex], tuneIndex);
   renderer = createRenderer(canvas, track);
 }
 
 function switchCar() {
   garageIndex = (garageIndex + 1) % GARAGE.length;
   saveCarChoice(garageIndex);
-  world = createWorld(createRandom(seed), track, GARAGE[garageIndex]);
+  world = createWorld(createRandom(seed), track, GARAGE[garageIndex], tuneIndex);
+}
+
+function switchTune() {
+  tuneIndex = (tuneIndex + 1) % TUNES.length;
+  saveTuneChoice(tuneIndex);
+  world = createWorld(createRandom(seed), track, GARAGE[garageIndex], tuneIndex);
 }
 
 function readBest() {
@@ -88,6 +102,27 @@ function readCarChoice() {
 function saveCarChoice(index) {
   try {
     window.localStorage.setItem(CAR_KEY, String(index));
+  } catch {
+    // Storage can be off: the choice then lasts this visit only.
+  }
+}
+
+// The tune choice outlives any one world like the garage choice does,
+// and is kept between visits the same way. A stored index outside the
+// tune list falls back to Balanced.
+function readTuneChoice() {
+  try {
+    const stored = Number.parseInt(window.localStorage.getItem(TUNE_KEY) ?? '', 10);
+    if (Number.isInteger(stored) && stored >= 0 && stored < TUNES.length) return stored;
+  } catch {
+    // Fall through to Balanced.
+  }
+  return 0;
+}
+
+function saveTuneChoice(index) {
+  try {
+    window.localStorage.setItem(TUNE_KEY, String(index));
   } catch {
     // Storage can be off: the choice then lasts this visit only.
   }
@@ -143,7 +178,7 @@ function runShot(name) {
   const scene = stageShot(name, world, track);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best, scene.championship, garageIndex, scene.medals);
+    renderer.draw(world.state, scene.screen, scene.best, scene.championship, garageIndex, scene.medals, tuneIndex);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -200,12 +235,17 @@ function runGame() {
     const actions = input.takeActions();
     if (actions & ACTION_TRACK && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) {
       switchTrack();
-      announce(`${track.name}. Press Space to race, T for the next track, C to change car.`);
+      announce(`${track.name}. Press Space to race, T for the next track, C to change car, V to change tune.`);
       return;
     }
     if (actions & ACTION_CAR && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) {
       switchCar();
       announce(`Your car: ${world.state.player.spec.name}. Press Space to race, C for the next car.`);
+      return;
+    }
+    if (actions & ACTION_TUNE && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) {
+      switchTune();
+      announce(`Your tune: ${tuneName(tuneIndex)}. Press Space to race, V for the next tune.`);
       return;
     }
     if (actions & ACTION_RESTART && screen !== SCREEN_TITLE) {
@@ -258,7 +298,7 @@ function runGame() {
     } else {
       accumulator = 0;
     }
-    renderer.draw(world.state, screen, best, championship, garageIndex, medalCase);
+    renderer.draw(world.state, screen, best, championship, garageIndex, medalCase, tuneIndex);
   }
 
   // Leaving the tab pauses a running race rather than letting it run unseen.
@@ -270,7 +310,7 @@ function runGame() {
     }
   });
 
-  announce(`${GAME_TITLE} at ${track.name}. Press Space or click to race, T to switch track, C to change car.`);
+  announce(`${GAME_TITLE} at ${track.name}. Press Space or click to race, T to switch track, C to change car, V to change tune.`);
   requestAnimationFrame(frame);
 }
 

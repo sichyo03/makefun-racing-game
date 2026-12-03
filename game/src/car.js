@@ -4,6 +4,9 @@
 // drift you can see), and steering turns the heading in proportion to speed.
 // The road pushes back here too: grass drags, the barrier scrapes speed off.
 import { BARRIER_OFFSET, BOOST, PHYSICS, ROAD_HALF_WIDTH, SLIPSTREAM } from './config.js';
+import { damageAccelScale, damageTopScale } from './damage.js';
+import { tyreGripScale } from './tyres.js';
+import { wetGripScale } from './weather.js';
 
 export function createCar(spec, isPlayer) {
   return {
@@ -21,6 +24,8 @@ export function createCar(spec, isPlayer) {
     boosting: false,   // true while the burst is pushing (flame + HUD read this)
     slipping: false,   // true while tucked in a rival's slipstream (world.js sets it)
     draftLead: null,   // the car whose wake this one rides, for the renderer
+    tyreWear: 0,       // 0 fresh .. 1 worn to the grip floor (tyres.js wears it)
+    damage: 0,         // 0 undamaged .. 1 wrecked (damage.js bends it on scrapes and bumps)
     steerVisual: 0,    // smoothed steering for the front wheels in the drawing
     // Race bookkeeping, owned by world.js but stored on the car.
     hint: 0,
@@ -65,6 +70,8 @@ export function placeOnGrid(car, track, arcBehind, lateral) {
   car.boosting = false;
   car.slipping = false;
   car.draftLead = null;
+  car.tyreWear = 0; // fresh tyres on the grid, every race
+  car.damage = 0; // undamaged on the grid, every race
 }
 
 /** A boost pad was driven over: start (or refresh) the forward burst. */
@@ -105,11 +112,14 @@ export function stepCar(car, track, input, dt, locked) {
   // The slipstream's pull: a raised top speed while holding a rival's
   // wake on the road. A boost-pad burst outranks it when both apply.
   const draftScale = car.boosting ? BOOST.topScale : (car.slipping && onRoad ? SLIPSTREAM.topScale : 1);
-  const topSpeed = spec.topSpeed * (onRoad ? 1 : PHYSICS.offRoadTopScale) * draftScale;
+  // Damage (damage.js): a battered car tops out lower and pulls
+  // slower, so scrapes cost pace for the rest of the race — braking
+  // early and staying off the wall keep full power to the flag.
+  const topSpeed = spec.topSpeed * damageTopScale(car) * (onRoad ? 1 : PHYSICS.offRoadTopScale) * draftScale;
 
   // Engine, brake and reverse along the heading.
   if (input.throttle > 0 && vf < topSpeed) {
-    vf += spec.accel * input.throttle * dt * (1 - Math.max(0, vf) / (topSpeed * 1.6));
+    vf += spec.accel * damageAccelScale(car) * input.throttle * dt * (1 - Math.max(0, vf) / (topSpeed * 1.6));
   }
   if (car.boosting && vf < topSpeed) {
     vf += BOOST.accel * dt * (1 - Math.max(0, vf) / (topSpeed * 1.6));
@@ -137,8 +147,11 @@ export function stepCar(car, track, input, dt, locked) {
   car.heading += input.steer * turnRate * dt * (vf < 0 ? -1 : 1);
   car.steerVisual += (input.steer - car.steerVisual) * Math.min(1, dt * 10);
 
-  // Grip kills sideways slide; the handbrake loosens it into a drift.
-  const grip = spec.grip * (input.handbrake ? PHYSICS.handbrakeGripScale : 1) * (onRoad ? 1 : 0.7);
+  // Grip kills sideways slide; the handbrake loosens it into a drift,
+  // worn tyres (tyres.js) let the slide run longer late in a race, and
+  // wet asphalt (weather.js, Lantern Pass in the rain) gives every car
+  // less grip from the first lap — braking early matters more there.
+  const grip = spec.grip * tyreGripScale(car) * wetGripScale(track) * (input.handbrake ? PHYSICS.handbrakeGripScale : 1) * (onRoad ? 1 : 0.7);
   vl *= Math.exp(-grip * dt);
 
   // Recompose the velocity in the frame it was decomposed in (the heading

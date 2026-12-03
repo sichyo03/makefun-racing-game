@@ -29,6 +29,26 @@ export const KMH_PER_UNIT = 0.55;
 export const CAMERA_WIDTH = 980;
 
 /**
+ * Grid camera (render.js drawWorld): while the start lights count down,
+ * the camera closes in on the whole grid — `width` world units across
+ * the frame instead of CAMERA_WIDTH, centred `backOffset` units behind
+ * the player's car (half the grid's depth: four rows 42 apart, front
+ * row 46 behind the line) so all eight cars, the checkered line and
+ * the lights compose one frame. At the racing zoom the grid is a small
+ * cluster in a wide empty straight and the cars shrink to a few pixels
+ * in a thumbnail; the close-up makes every silhouette readable before
+ * the start. At GO the width eases back to CAMERA_WIDTH over
+ * `easeSeconds` of race time, so the field launches out of the
+ * close-up into the racing view instead of snapping. Drawing only —
+ * no physics, no randomness.
+ */
+export const GRID_CAMERA = {
+  width: 620,
+  backOffset: 63,
+  easeSeconds: 1.2,
+};
+
+/**
  * The eight cars on the grid. Each has its own silhouette (shape), colour and
  * handling trade-off: top speed against grip and acceleration, so the field
  * plays differently car to car. The player drives one of the GARAGE cars
@@ -60,6 +80,23 @@ export const CAR_SIZE = { length: 36, width: 19 };
  * stay exactly as they were for the default car.
  */
 export const GARAGE = [0, 2, 3];
+
+/**
+ * Tunes (tunes.js applies them): four refits for the player's car,
+ * chosen on the title screen (press V), each trading top speed,
+ * acceleration and grip against the others — Top-End gears for the
+ * straights, Launch gears for the start, Grip gears for the corners
+ * and the wet lap. Balanced is the stock setup (every scale 1), so
+ * the default car with the default tune is byte-for-byte the race
+ * it always was; rivals keep their own specs, so the field stays
+ * close while the player's car plays differently tune to tune.
+ */
+export const TUNES = [
+  { name: 'Balanced', topScale: 1, accelScale: 1, gripScale: 1 },
+  { name: 'Top-End', topScale: 1.06, accelScale: 0.92, gripScale: 1 },
+  { name: 'Launch', topScale: 0.95, accelScale: 1.12, gripScale: 1 },
+  { name: 'Grip', topScale: 0.96, accelScale: 1, gripScale: 1.1 },
+];
 
 /** Physics constants shared by every car; per-car numbers live in CARS. */
 export const PHYSICS = {
@@ -236,6 +273,69 @@ export const SECTORS = {
   count: 3,
 };
 
+/**
+ * Tyre wear (tyres.js): every car starts on fresh tyres and wears them
+ * down by driving — a little for rolling at speed, more for drifting
+ * and running off the road, a lump for each scrape or hard bump — so
+ * late-race corners slide sooner and braking early matters more on
+ * lap three than lap one. Wear is uniform for the whole field (the
+ * same rates for player and rivals), so the field stays close while
+ * every car's grip decays toward `gripFloor` of fresh; rival drivers
+ * also ease their corner targets by up to `aiBrakeScale` as their
+ * tyres go off, braking earlier instead of sliding wide. The HUD
+ * shows the player's remaining tyre as a percentage, so the decay
+ * reads in a still frame beside the lap counter.
+ */
+export const TYRES = {
+  rollingWearPerSecond: 0.002,
+  driftWearPerSecond: 0.035,
+  offRoadWearPerSecond: 0.025,
+  scrapeWear: 0.02,
+  gripFloor: 0.72,
+  aiBrakeScale: 0.12,
+  minSpeed: 60,
+};
+
+/**
+ * Wet weather (weather.js): Lantern Pass, the night mountain lap, is
+ * raced in the rain. Wet asphalt keeps `wetGripScale` of dry grip for
+ * every car alike, so slides run longer and braking early matters
+ * more, and rival drivers ease their corner targets by `aiBrakeScale`
+ * on the wet lap instead of sliding wide — the field stays close
+ * while the wet circuit plays differently from the three dry ones.
+ * The rain itself is drawn from `rainCount` fixed-length streaks
+ * falling at `rainFallSpeed` with a `rainSlant`, plus spray behind
+ * moving cars, and the HUD carries a WET readout beside the tyre
+ * bar, so the weather reads in a still frame, not just in the grip.
+ */
+export const WEATHER = {
+  wetGripScale: 0.9,
+  aiBrakeScale: 0.1,
+  rainCount: 90,
+  rainFallSpeed: 620,
+  rainLength: 22,
+  rainSlant: 0.18,
+};
+
+/**
+ * Damage (damage.js): scrapes and hard bumps bend every car alike —
+ * a lump for each barrier scrape, a smaller one for each hard bump —
+ * so a battered car tops out lower (`topFloor` of stock at full
+ * damage) and pulls slower out of corners (`accelFloor`), while a
+ * clean driver keeps full pace to the flag. The losses are modest
+ * and uniform for the whole field, so the field stays close while
+ * braking early and staying off the wall pay twice over: tyres keep
+ * their grip and the car keeps its power. The HUD shows the damage
+ * beside the tyre bar, so a scrape reads in a still frame, not just
+ * in the sparks.
+ */
+export const DAMAGE = {
+  scrapeDamage: 0.05,
+  bumpDamage: 0.03,
+  topFloor: 0.92,
+  accelFloor: 0.85,
+};
+
 /** Where the best total time is kept between visits (this browser only). */
 export const BEST_KEY = 'sunset-apex-gp.best';
 
@@ -244,6 +344,9 @@ export const CHAMP_KEY = 'sunset-apex-gp.championship';
 
 /** Where the player's garage choice (an index into GARAGE) is kept between visits. */
 export const CAR_KEY = 'sunset-apex-gp.car';
+
+/** Where the player's tune choice (an index into TUNES) is kept between visits. */
+export const TUNE_KEY = 'sunset-apex-gp.tune';
 
 /**
  * Medals: nine per-race feats (medals.js holds the names and the

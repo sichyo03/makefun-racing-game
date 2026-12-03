@@ -4,13 +4,19 @@
 // corners — and the interface lives in panels at the frame's edges, off the
 // road: lap counter, position, race clock, a big speed readout with gauge,
 // and a minimap with every car on it. Smoke, dust, sparks, skid marks and
-// speed streaks make speed and drifting readable in a still frame.
-import { CAMERA_WIDTH, CARS, CHAMPIONSHIP, FIELD, FONT, GAME_TITLE, GARAGE, GHOST, KMH_PER_UNIT, PALETTE, RACE_LAPS, ROAD_HALF_WIDTH, SMOKE, STATUS_LABEL } from './config.js';
+// speed streaks make speed and drifting readable in a still frame; on the
+// wet lap (Lantern Pass in the rain, weather.js) rain streaks, spray
+// behind moving cars and a WET readout make the weather readable too.
+import { CAMERA_WIDTH, CARS, CHAMPIONSHIP, FIELD, FONT, GAME_TITLE, GARAGE, GHOST, GRID_CAMERA, KMH_PER_UNIT, PALETTE, RACE_LAPS, ROAD_HALF_WIDTH, SMOKE, STATUS_LABEL, TUNES, WEATHER } from './config.js';
+import { tuneName } from './tunes.js';
 import { championshipStandings, driverName, shortDriverName } from './championship.js';
 import { MEDAL_DEFS, medalName, medalsCollected } from './medals.js';
 import { SAMPLES_PER_SEGMENT, TRACKS } from './track.js';
 import { PARTICLE_DUST, PARTICLE_SMOKE, PARTICLE_SPARK, PHASE_COUNTDOWN, formatTime } from './world.js';
 import { createRandom } from './random.js';
+import { damagePercent } from './damage.js';
+import { tyrePercent } from './tyres.js';
+import { isWetTrack, rainStreaksAt } from './weather.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -89,16 +95,28 @@ export function createRenderer(canvas, track) {
 
   function drawWorld(state) {
     const player = state.player;
-    // Camera follows the player with a little velocity lookahead.
-    const tx = player.x + player.vx * 0.35;
-    const ty = player.y + player.vy * 0.35;
+    // Grid close-up (GRID_CAMERA in config.js): on the countdown the
+    // camera frames the whole grid, centred behind the player's car at
+    // a tighter width, so every silhouette reads before the start; at
+    // GO the width eases back to the racing zoom over the first
+    // seconds while the target returns to the player. Otherwise the
+    // camera follows the player with a little velocity lookahead.
+    const onGrid = state.phase === PHASE_COUNTDOWN;
+    const ease = onGrid ? 0 : Math.min(1, state.time / GRID_CAMERA.easeSeconds);
+    const viewWidth = GRID_CAMERA.width + (CAMERA_WIDTH - GRID_CAMERA.width) * ease;
+    const tx = onGrid
+      ? player.x - Math.cos(player.heading) * GRID_CAMERA.backOffset
+      : player.x + player.vx * 0.35;
+    const ty = onGrid
+      ? player.y - Math.sin(player.heading) * GRID_CAMERA.backOffset
+      : player.y + player.vy * 0.35;
     if (!camera.ready || Math.hypot(tx - camera.x, ty - camera.y) > 500) {
       camera.x = tx; camera.y = ty; camera.ready = true;
     } else {
       camera.x += (tx - camera.x) * 0.12;
       camera.y += (ty - camera.y) * 0.12;
     }
-    const zoom = FIELD.width / CAMERA_WIDTH;
+    const zoom = FIELD.width / viewWidth;
     context.save();
     context.translate(FIELD.width / 2, FIELD.height / 2);
     context.scale(zoom, zoom);
@@ -323,8 +341,10 @@ export function createRenderer(canvas, track) {
     // Smoke and dust under the cars, sparks over them (see
     // drawSmokeUnderCars): a drift trail must never paint over the pack.
     // The best-lap ghost goes under the real cars too: it is a replay,
-    // never an obstacle.
+    // never an obstacle. On the wet lap, spray fans trail under the
+    // cars the same way (drawSprayUnderCars).
     drawSmokeUnderCars(state);
+    drawSprayUnderCars(state);
     drawGhostCar(state);
     for (const car of state.cars) drawCar(car);
     drawSparksOverCars(state);
@@ -488,6 +508,56 @@ export function createRenderer(canvas, track) {
     }
   }
 
+  /**
+   * Spray on the wet lap, drawn UNDER the cars like the drift smoke:
+   * two pale fans trailing each moving car's rear wheels, longer the
+   * faster it goes, so speed on a wet road reads in a still frame and
+   * the pack stays visible through its own spray. Fixed geometry from
+   * speed alone (no particles, no randomness) keeps shots exact.
+   */
+  function drawSprayUnderCars(state) {
+    if (!isWetTrack(track)) return;
+    for (const car of state.cars) {
+      const speed = Math.abs(car.speed);
+      if (speed < 90 || car.offRoad) continue;
+      const reach = 34 + Math.min(90, speed * 0.22);
+      const alpha = Math.min(0.4, 0.12 + speed * 0.0006);
+      context.save();
+      context.translate(car.x, car.y);
+      context.rotate(car.heading);
+      context.fillStyle = `rgba(190,225,255,${alpha.toFixed(3)})`;
+      for (const side of [-1, 1]) {
+        context.beginPath();
+        context.moveTo(-14, side * 8);
+        context.lineTo(-14 - reach, side * (8 + reach * 0.22));
+        context.lineTo(-14 - reach, side * (8 - reach * 0.05));
+        context.closePath();
+        context.fill();
+      }
+      context.restore();
+    }
+  }
+
+  /**
+   * Rain over the wet lap, in screen space between the world and the
+   * HUD: fixed-length streaks falling at a slant (weather.js
+   * rainStreaksAt, a pure function of race time), pale against the
+   * night ground so the weather reads at contact-sheet shrink while
+   * the panels stay clean on top of it.
+   */
+  function drawRain(state) {
+    if (!isWetTrack(track)) return;
+    context.strokeStyle = 'rgba(180,220,255,0.5)';
+    context.lineWidth = 2;
+    context.lineCap = 'round';
+    for (const s of rainStreaksAt(state.time)) {
+      context.beginPath();
+      context.moveTo(s.x, s.y);
+      context.lineTo(s.x - s.length * WEATHER.rainSlant, s.y + s.length);
+      context.stroke();
+    }
+  }
+
   function drawMinimap(state, x, y, w, h) {
     panel(x, y, w, h);
     const pad = 12;
@@ -602,6 +672,56 @@ export function createRenderer(canvas, track) {
     }
   }
 
+  /**
+   * Tyre remaining and damage taken in one pill under the sector
+   * pill: each half carries its label, bar and percentage — tyres
+   * green while fresh, amber as the rubber goes off, red near the
+   * grip floor; damage green while straight, amber once bent, red
+   * when wrecked — so late-race slide and every scrape read in a
+   * still frame beside the lap counter (tyres.js and damage.js own
+   * the wear and the bending; car.js applies both scales). One pill
+   * for both keeps the stack short enough to stay off the road and
+   * off the brake boards behind it.
+   */
+  function drawTyreDamageReadout(state, y) {
+    panel(16, y, 300, 32);
+    const tyrePct = tyrePercent(state.player);
+    const tyreColor = tyrePct > 60 ? PALETTE.green : tyrePct > 35 ? PALETTE.amber : PALETTE.red;
+    text('TYRE', 32, y + 22, 15, '#96dcff', 'left', 800);
+    context.fillStyle = PALETTE.panelEdge;
+    context.fillRect(80, y + 11, 38, 10);
+    context.fillStyle = tyreColor;
+    context.fillRect(80, y + 11, Math.round(38 * tyrePct / 100), 10);
+    text(`${tyrePct}%`, 160, y + 22, 15, tyreColor, 'right', 800);
+    const dmgPct = damagePercent(state.player);
+    const dmgColor = dmgPct < 15 ? PALETTE.green : dmgPct < 40 ? PALETTE.amber : PALETTE.red;
+    text('DMG', 172, y + 22, 15, '#96dcff', 'left', 800);
+    context.fillStyle = PALETTE.panelEdge;
+    context.fillRect(214, y + 11, 34, 10);
+    context.fillStyle = dmgColor;
+    context.fillRect(214, y + 11, Math.round(34 * dmgPct / 100), 10);
+    text(`${dmgPct}%`, 300, y + 22, 15, dmgColor, 'right', 800);
+  }
+
+  /**
+   * The weather and the player's tune in one pill closing the HUD
+   * stack: on the wet lap WET · RAIN with the grip the wet road
+   * keeps (weather.js owns the scale; car.js applies it) beside
+   * the setup's name (tunes.js owns the scales; world.js grids
+   * the tuned spec); on a dry lap the tune alone. One pill for
+   * both keeps the stack short enough to stay off the road.
+   */
+  function drawWeatherTuneReadout(state, y) {
+    panel(16, y, 300, 32);
+    if (isWetTrack(track)) {
+      text(`WET · RAIN ${Math.round(WEATHER.wetGripScale * 100)}%`, 32, y + 22, 15, '#96dcff', 'left', 800);
+      text(tuneName(state.tuneIndex ?? 0).toUpperCase(), 300, y + 22, 15, PALETTE.text, 'right', 800);
+    } else {
+      text('TUNE', 32, y + 22, 15, '#96dcff', 'left', 800);
+      text(tuneName(state.tuneIndex ?? 0).toUpperCase(), 300, y + 22, 15, PALETTE.text, 'right', 800);
+    }
+  }
+
   function drawHud(state) {
     const player = state.player;
     const lapShown = Math.min(RACE_LAPS, player.lap);
@@ -629,8 +749,17 @@ export function createRenderer(canvas, track) {
     }
 
     // Sector splits under the ghost pill (or the lap panel on lap
-    // one, before any best lap exists to split against).
+    // one, before any best lap exists to split against), then the
+    // combined tyre/damage readout under whichever pills showed —
+    // the stack never leaves a gap on the grid, where no sector is
+    // timed yet — and the combined weather/tune pill closing it.
+    // Two combined pills keep the stack two rows shorter, off the
+    // road and off the brake boards behind it.
+    const sectorShown = Boolean(state.sectorView) && !player.finished;
     drawSectorTimes(state, ghostShown ? 182 : 142);
+    const tyreY = (ghostShown ? 182 : 142) + (sectorShown ? 40 : 0);
+    drawTyreDamageReadout(state, tyreY);
+    drawWeatherTuneReadout(state, tyreY + 40);
 
     drawMinimap(state, FIELD.width - 236, 16, 220, 158);
 
@@ -750,9 +879,42 @@ export function createRenderer(canvas, track) {
     });
   }
 
-  function drawTitle(state, best, garageIndex) {
+  /**
+   * The tunes on the title screen: the four refits the player can
+   * pick (TUNES in config.js), each named with its trade-off against
+   * stock — top speed, acceleration, grip — so the setup choice
+   * reads at a glance beside the garage. The picked tune gets an
+   * accent frame and name.
+   */
+  function drawTunes(x, y, w, tuneIndex) {
+    text('YOUR TUNE — 4 REFITS · PRESS V TO CHANGE', x + 44, y, 16, PALETTE.accent, 'left', 800);
+    const colW = (w - 88) / TUNES.length;
+    const trade = (tune) => {
+      const parts = [];
+      const add = (label, scale) => {
+        if (scale !== 1) parts.push(`${scale > 1 ? '+' : '−'}${Math.abs(Math.round((scale - 1) * 100))}% ${label}`);
+      };
+      add('SPD', tune.topScale);
+      add('ACC', tune.accelScale);
+      add('GRP', tune.gripScale);
+      return parts.length > 0 ? parts.join(' · ') : 'stock setup';
+    };
+    TUNES.forEach((tune, t) => {
+      const cx = x + 44 + colW * t + colW / 2;
+      const picked = t === tuneIndex;
+      if (picked) {
+        context.strokeStyle = PALETTE.accent;
+        context.lineWidth = 2;
+        context.strokeRect(cx - colW / 2 + 6, y + 14, colW - 12, 52);
+      }
+      text(tune.name.toUpperCase(), cx, y + 38, 15, picked ? PALETTE.accent : PALETTE.text, 'center', 800);
+      text(trade(tune), cx, y + 58, 12, PALETTE.muted, 'center', 700);
+    });
+  }
+
+  function drawTitle(state, best, garageIndex, tuneIndex = 0) {
     const w = 760;
-    const h = 540;
+    const h = 640;
     const x = (FIELD.width - w) / 2;
     const y = (FIELD.height - h) / 2;
     panel(x, y, w, h);
@@ -766,19 +928,20 @@ export function createRenderer(canvas, track) {
       'W / ↑ accelerate      S / ↓ brake & reverse',
       'A D / ← → steer       Space handbrake drift',
       'Mouse: steer + hold to accelerate',
-      'T switch track · C change car · P pause · R restart race',
-      'Pads · Brake boards · Draft & bump · Championship · Ghost · 9 medals · 3 sectors',
+      'T switch track · C change car · V change tune · P pause · R restart',
+      'Pads · Boards · Draft · Cup · Ghost · Medals · Sectors · Tyres · Rain · Tunes · Damage',
     ];
     controls.forEach((line, i) => text(line, lx, y + 166 + i * 21, 15, PALETTE.text, 'left'));
 
     drawGarage(x, y + 282, w, garageIndex);
+    drawTunes(x, y + 436, w, tuneIndex);
 
-    text('THE FIELD — 8 CARS, 8 HANDLING TRADE-OFFS', lx, y + 432, 16, PALETTE.accent, 'left', 800);
+    text('THE FIELD — 8 CARS, 8 HANDLING TRADE-OFFS', lx, y + 524, 16, PALETTE.accent, 'left', 800);
     CARS.forEach((car, i) => {
       const col = i % 4;
       const row = Math.floor(i / 4);
       const cx = lx + col * 172;
-      const cy = y + 456 + row * 22;
+      const cy = y + 548 + row * 22;
       context.fillStyle = car.color;
       context.fillRect(cx, cy - 10, 14, 10);
       text(`${car.short} ${Math.round(car.topSpeed * KMH_PER_UNIT)}`, cx + 20, cy, 13, PALETTE.text, 'left');
@@ -857,7 +1020,7 @@ export function createRenderer(canvas, track) {
   }
 
   /** Paint one frame: the world, then the HUD or a panel for the current screen. */
-  function draw(state, screen, best, championship, garageIndex = 0, medalCase = null) {
+  function draw(state, screen, best, championship, garageIndex = 0, medalCase = null, tuneIndex = 0) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -868,8 +1031,11 @@ export function createRenderer(canvas, track) {
       camera.ready = true;
     }
     drawWorld(state);
+    // Rain falls between the world and the interface on the wet lap,
+    // so the weather reads over the road while panels stay clean.
+    drawRain(state);
     if (screen === SCREEN_TITLE) {
-      drawTitle(state, best, garageIndex);
+      drawTitle(state, best, garageIndex, tuneIndex);
       return;
     }
     drawHud(state);

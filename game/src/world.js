@@ -1,7 +1,7 @@
 // Race state and rules, with no drawing and no browser in it: the grid, the
-// countdown, laps, positions, the finish, car-to-car contact, the best-lap
-// ghost (ghost.js), sector timing (sectors.js), and the particle field
-// (tyre smoke, grass dust, barrier sparks, skid marks).
+// countdown, laps, positions, the finish, car-to-car contact, tyre wear
+// (tyres.js), damage (damage.js), the best-lap ghost (ghost.js), sector timing (sectors.js),
+// and the particle field (tyre smoke, grass dust, barrier sparks, skid marks).
 // step() advances one fixed step
 // and returns what happened as bit flags so the caller can react with sound
 // and announcements without the world knowing about either.
@@ -10,6 +10,9 @@ import { createCar, placeOnGrid, stepCar, triggerBoost } from './car.js';
 import { createDriver, driveInput } from './ai.js';
 import { createGhostRecorder, ghostDeltaAt, ghostPoseAt, recordGhostStep, resetGhostRecorder } from './ghost.js';
 import { createSectorTracker, recordSectorStep, resetSectorTracker, sectorViewAt } from './sectors.js';
+import { damageOnBump, damageOnScrape } from './damage.js';
+import { wearTyres, wearTyresOnScrape } from './tyres.js';
+import { applyTune, clampTuneIndex } from './tunes.js';
 
 export const PHASE_COUNTDOWN = 'countdown';
 export const PHASE_RACE = 'race';
@@ -39,19 +42,26 @@ function driverOf(spec) {
  * the rival who had it takes the Kestrel's spec under their own name, so
  * the field always fields all eight distinct cars and the default choice
  * (index 0) returns CARS untouched — a seeded race with the default car is
- * byte-for-byte the race it always was.
+ * byte-for-byte the race it always was. The player's tune (tunes.js)
+ * then scales the player's spec alone; Balanced leaves it untouched.
  */
-export function buildGridSpecs(playerCarIndex) {
-  if (!playerCarIndex) return CARS;
-  const chosen = CARS[playerCarIndex];
+export function buildGridSpecs(playerCarIndex, tuneIndex = 0) {
+  const tune = clampTuneIndex(tuneIndex);
+  if (!playerCarIndex && !tune) return CARS;
   const specs = CARS.slice();
-  specs[0] = { ...chosen, name: `YOU · ${chosen.short}` };
-  specs[playerCarIndex] = { ...CARS[0], name: `${driverOf(chosen)} · ${CARS[0].short}` };
+  if (playerCarIndex) {
+    const chosen = CARS[playerCarIndex];
+    specs[0] = { ...chosen, name: `YOU · ${chosen.short}` };
+    specs[playerCarIndex] = { ...CARS[0], name: `${driverOf(chosen)} · ${CARS[0].short}` };
+  }
+  // The player's refit (tunes.js): rivals keep their own specs, and
+  // Balanced returns the player's spec untouched.
+  if (tune) specs[0] = applyTune(specs[0], tune);
   return specs;
 }
 
-export function createWorld(random, track, playerCarIndex = 0) {
-  const cars = buildGridSpecs(playerCarIndex).map((spec, i) => createCar(spec, i === 0));
+export function createWorld(random, track, playerCarIndex = 0, tuneIndex = 0) {
+  const cars = buildGridSpecs(playerCarIndex, tuneIndex).map((spec, i) => createCar(spec, i === 0));
   const drivers = cars.map((car, i) => (i === 0 ? null : createDriver(random)));
   const particles = [];
   for (let i = 0; i < PARTICLE_POOL; i += 1) {
@@ -70,6 +80,9 @@ export function createWorld(random, track, playerCarIndex = 0) {
     time: 0,
     cars,
     player: cars[0],
+    // The player's tune (tunes.js), for the HUD readout: the spec
+    // already carries its scales; this only names the setup.
+    tuneIndex: clampTuneIndex(tuneIndex),
     particles,
     skids,
     results: [],
@@ -258,6 +271,10 @@ export function createWorld(random, track, playerCarIndex = 0) {
             for (let k = 0; k < 3; k += 1) {
               spawnParticle(PARTICLE_SPARK, best.mx, best.my, (random() - 0.5) * 260, (random() - 0.5) * 260, 0.22 + random() * 0.2, 2.5);
             }
+            wearTyresOnScrape(a);
+            wearTyresOnScrape(b);
+            damageOnBump(a);
+            damageOnBump(b);
             if (a.isPlayer || b.isPlayer) playerHard = true;
           }
         }
@@ -387,9 +404,17 @@ export function createWorld(random, track, playerCarIndex = 0) {
       checkSlipstream(car);
       stepCar(car, track, input, dt, false);
       checkBoostPads(car);
-      if (car.scraping && !wasScraping && i === 0) {
-        events |= EVENT_SCRAPE;
-        state.feats.scrapes += 1;
+      // Tyres wear from the flags this step set (tyres.js), uniformly
+      // for every car; a fresh scrape takes its lump at once, and
+      // bends the car too (damage.js) — the same scrape, two costs.
+      wearTyres(car, dt);
+      if (car.scraping && !wasScraping) {
+        wearTyresOnScrape(car);
+        damageOnScrape(car);
+        if (i === 0) {
+          events |= EVENT_SCRAPE;
+          state.feats.scrapes += 1;
+        }
       }
       if (i === 0) {
         if (car.slipping) state.feats.slipSteps += 1;

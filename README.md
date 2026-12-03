@@ -15,7 +15,10 @@ silhouette and handling trade-off. Press C on the title screen to pick your
 car from the three-car garage — the balanced Kestrel GT, the grippy Dune Bug
 or the flat-out Longtail — each drawn with its speed, acceleration and grip
 bars; the rival who had it takes the Kestrel, so the grid always fields all
-eight cars. Brake early for the hairpin — 100/50
+eight cars. Press V on the title screen to refit your car — Balanced stock,
+Top-End gears for the straights, Launch gears for the start, Grip gears for
+the corners and the wet lap — each trading top speed, acceleration and grip,
+with the setup named on the HUD beside the tyre bar. Brake early for the hairpin — 100/50
 brake boards stand before every corner slow enough to need it — hold the
 handbrake to drift, stay off the grass and off the barrier. Three glowing
 boost pads sit on each circuit's straights — drive over one for a burst of
@@ -34,7 +37,18 @@ Every lap is timed in three sectors — pale gates at a third and
 two-thirds of the lap, S2/S3 boards trackside, ticks on the minimap —
 and the HUD splits each completed sector against your best lap's same
 sector, green while you are ahead, so a lap is three races to win.
-Countdown start
+Tyres wear as you drive — drifting, grass and scrapes wear them
+fastest — so grip fades toward a floor and late-race corners slide
+sooner; the HUD shows your remaining tyre, and rivals brake earlier
+as theirs go off, so braking early matters more on lap three.
+Lantern Pass is raced in the rain: wet asphalt gives every car less
+grip from the first lap, spray trails the field and the HUD shows
+the wet grip beside the tyre bar, so the night lap plays differently
+from the three dry ones. Scrapes and hard bumps damage every car
+alike — a battered car tops out lower and pulls slower out of
+corners, the HUD shows the damage beside the tyre bar, and a clean
+driver keeps full pace to the flag, so staying off the wall pays
+twice over. Countdown start
 lights, lap counter, position, race clock,
 speedometer and minimap.
 Keyboard (arrows / WASD + Space) or mouse (steer + hold). Plain canvas, no

@@ -4,7 +4,8 @@
 // rubber-banded toward the player's progress so the field stays close for
 // the whole race. The player's screenshot autopilot uses this same
 // controller, which keeps the staged frames honest.
-import { ROAD_HALF_WIDTH, RUBBER_BAND } from './config.js';
+import { ROAD_HALF_WIDTH, RUBBER_BAND, TYRES } from './config.js';
+import { wetCornerScale } from './weather.js';
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -77,6 +78,14 @@ export function driveInput(car, driver, track, playerProgress, time, cars) {
   const band = Math.max(RUBBER_BAND.min, Math.min(RUBBER_BAND.max, 1 + (gap / RUBBER_BAND.range) * RUBBER_BAND.strength));
   if (!car.isPlayer) targetSpeed *= band;
   targetSpeed = Math.min(targetSpeed, spec.topSpeed * 1.05);
+  // Worn tyres slide sooner (tyres.js): ease the corner target as the
+  // rubber goes off, so a late-race rival brakes earlier instead of
+  // running wide. Straights below still ride the burst and the draft.
+  targetSpeed *= 1 - (car.tyreWear || 0) * TYRES.aiBrakeScale;
+  // Wet asphalt slides sooner too (weather.js): on the rain lap every
+  // driver brakes earlier for the same corner, so the field stays on
+  // the road instead of sliding wide together.
+  targetSpeed *= wetCornerScale(track);
   // On a boost pad's burst down a straight, ride it instead of braking
   // against it; into a corner the braking zone still wins.
   if (car.boostTimer > 0 && curve < 0.002) targetSpeed = spec.topSpeed * 1.15;
